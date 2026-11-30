@@ -323,11 +323,11 @@ extension QuickViewModel {
             return catalogMatches.map(LauncherSearchResult.item)
         }
         guard pendingQuickLinkID == nil else { return [] }
-        let roots = LauncherCatalogScope.allCases.map { scope in
-            LauncherSearchResult.catalog(scope, count: catalogCount(scope))
-        }
         guard let query = rootLauncherQuery else {
             guard input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
+            let roots = LauncherCatalogScope.allCases.map { scope in
+                LauncherSearchResult.catalog(scope, count: catalogCount(scope))
+            }
             let suggestions = selectionSuggestionItems.map(LauncherSearchResult.item)
             let suggestionIDs = Set(suggestions.map(\.id))
             let favourites = emptyQueryFavourites.filter { !suggestionIDs.contains($0.id) }
@@ -349,12 +349,13 @@ extension QuickViewModel {
         askScore += LauncherRanker.boost(for: signals[ask.id]) + pinBoost(ask)
         scored.append((.item(ask), askScore))
 
-        for root in roots {
-            guard case .catalog(let scope, _) = root else { continue }
+        for scope in LauncherCatalogScope.allCases {
             let best = scope.aliases.compactMap { alias in
                 matchScore(foldedQuery: foldedQuery, title: scope.title, alias: alias)
             }.max()
             guard let best else { continue }
+            // Counts can walk whole catalogs. Only build one for a root that matched.
+            let root = LauncherSearchResult.catalog(scope, count: catalogCount(scope))
             scored.append((root, best + LauncherRanker.boost(for: signals[root.id])))
         }
         for (application, score) in scoredApplications(

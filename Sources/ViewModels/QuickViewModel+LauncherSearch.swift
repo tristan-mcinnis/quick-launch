@@ -102,7 +102,8 @@ extension QuickViewModel {
 
     /// Fuzzy score for a title plus optional alias, with the same exact and
     /// prefix bonuses every catalog uses. `foldedQuery` comes from
-    /// `FuzzyMatcher.fold` so one ranking pass folds the query once.
+    /// `FuzzyMatcher.fold` so one ranking pass folds the query once, and each
+    /// candidate string is folded once, not once per check.
     func matchScore(
         foldedQuery: String,
         title: String,
@@ -110,23 +111,38 @@ extension QuickViewModel {
         keywords: String = ""
     ) -> Int? {
         let foldedTitle = FuzzyMatcher.fold(title)
-        let titleScore = FuzzyMatcher.score(foldedQuery: foldedQuery, foldedCandidate: foldedTitle)
+        var best = FuzzyMatcher.score(foldedQuery: foldedQuery, foldedCandidate: foldedTitle)
         var foldedAlias = ""
-        var aliasScore: Int?
         if !alias.isEmpty {
             foldedAlias = FuzzyMatcher.fold(alias)
-            aliasScore = FuzzyMatcher.score(foldedQuery: foldedQuery, foldedCandidate: foldedAlias)
+            if let aliasScore = FuzzyMatcher.score(foldedQuery: foldedQuery, foldedCandidate: foldedAlias),
+               aliasScore > (best ?? Int.min) {
+                best = aliasScore
+            }
         }
-        var keywordScore: Int?
-        if !keywords.isEmpty,
-           let raw = FuzzyMatcher.score(foldedQuery: foldedQuery, foldedCandidate: FuzzyMatcher.fold(keywords)) {
-            // Keywords help but never outrank the same match on a title.
-            keywordScore = raw - 50
-            let words = FuzzyMatcher.fold(keywords).split(separator: " ")
-            if words.contains(where: { $0 == Substring(foldedQuery) }) { keywordScore = raw + 1_500 }
-            else if words.contains(where: { $0.hasPrefix(foldedQuery) }) { keywordScore = raw + 800 }
+        if !keywords.isEmpty {
+            let foldedKeywords = FuzzyMatcher.fold(keywords)
+            if let raw = FuzzyMatcher.score(foldedQuery: foldedQuery, foldedCandidate: foldedKeywords) {
+                // Keywords help but never outrank the same match on a title.
+                // One pass over the folded words: an exact word beats a
+                // prefix, which beats a lone fuzzy match.
+                let needle = Substring(foldedQuery)
+                var exactWord = false
+                var prefixWord = false
+                for word in foldedKeywords.split(separator: " ") {
+                    if word == needle {
+                        exactWord = true
+                        break
+                    }
+                    if !prefixWord, word.hasPrefix(needle) { prefixWord = true }
+                }
+                var keywordScore = raw - 50
+                if exactWord { keywordScore = raw + 1_500 }
+                else if prefixWord { keywordScore = raw + 800 }
+                if keywordScore > (best ?? Int.min) { best = keywordScore }
+            }
         }
-        guard var score = [titleScore, aliasScore, keywordScore].compactMap({ $0 }).max() else { return nil }
+        guard var score = best else { return nil }
         if foldedTitle == foldedQuery { score += 10_000 }
         else if foldedTitle.hasPrefix(foldedQuery) { score += 2_000 }
         // A whole typed phrase inside a title ("dark mode" in "Toggle Dark
