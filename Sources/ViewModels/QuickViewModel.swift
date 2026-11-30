@@ -351,6 +351,11 @@ private final class ReleasedOverlayPresenter: OverlayPresenting {
         }
     }
     @ObservationIgnored var prepareForExternalAction: (() -> Void)?
+    /// Hides the overlay temporarily for an external action that returns to
+    /// the same draft (File… open panel, Selected Area capture) without
+    /// starting the retention clear timer or dropping `selectionTarget`.
+    /// Falls back to `prepareForExternalAction` when not wired (e.g. tests).
+    @ObservationIgnored var suspendForExternalAction: (() -> Void)?
     @ObservationIgnored var recoverFromExternalActionFailure: (() -> Void)?
     @ObservationIgnored var persistSettings: (QuickSettings) -> Void = { $0.save() }
     /// Keychain lookup, replaceable in tests so they never touch the real Keychain.
@@ -493,6 +498,10 @@ private final class ReleasedOverlayPresenter: OverlayPresenting {
     /// Sent chips being read again (Re-attach), or whose read failed.
     var reattachStates: [UUID: AttachmentChipModel.Phase] = [:]
     @ObservationIgnored var reattachTasks: [UUID: Task<Void, Never>] = [:]
+    /// Loads a reopened chat's retained attachments into `attachmentStore`.
+    /// `submit` awaits this so an immediate follow-up never sends a
+    /// "Not loaded" stub while the disk read is still in flight.
+    @ObservationIgnored var resumeAttachmentsTask: Task<Void, Never>?
     /// One writer per chat for archive-only metadata (pin, rename): two rapid
     /// actions would otherwise reach the actor in whatever order their Tasks
     /// were scheduled.

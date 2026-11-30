@@ -108,8 +108,10 @@ struct ChatContextPipelineTests {
         #expect(block?.contains("[report.txt") == true, "every passage carries its citation")
     }
 
-    @Test func aQuestionWithNoMatchIsHonest() {
-        // Long enough to be chunked, so a real lexical search runs and fails.
+    @Test func aDocumentWithinBudgetIsKeptWholeEvenWithoutLexicalOverlap() {
+        // Larger than DocumentContext's 2,000-character threshold, but well
+        // inside the model's budget: an open-ended question with no shared
+        // words must still receive the whole document.
         let body = String(repeating: "bananas oranges apples pears ", count: 150)
         let content = AttachmentContent(
             ref: ref(name: "report.txt", characters: body.count),
@@ -118,12 +120,62 @@ struct ChatContextPipelineTests {
         )
         let blocks = ChatContextPipeline.blocks(
             contents: [content],
-            question: "quantum telemetry calibration",
+            question: "Any red flags?",
             budget: 400_000
         )
         let block = blocks[content.ref.id]
-        #expect(block?.contains("No passage") == true)
-        #expect(block?.contains("do not invent") == true)
+        #expect(block?.contains("bananas oranges apples pears") == true)
+        #expect(block?.contains("No passage") == false)
+        #expect(block?.contains("Partial") == false)
+    }
+
+    @Test func anOverBudgetDocumentWithNoLexicalMatchFallsBackToDistributedCoverage() {
+        let body = "OPENING_MARKER "
+            + String(repeating: "bananas oranges apples pears ", count: 500)
+            + " CLOSING_MARKER"
+        let content = AttachmentContent(
+            ref: ref(name: "report.txt", characters: body.count),
+            text: body,
+            extractedDocument: document(body)
+        )
+        let blocks = ChatContextPipeline.blocks(
+            contents: [content],
+            question: "quantum telemetry calibration",
+            budget: 5_000
+        )
+        let block = blocks[content.ref.id]
+        #expect(block?.contains("OPENING_MARKER") == true, "head passage included instead of zero text")
+        #expect(block?.contains("Partial") == true, "partial coverage is still reported honestly")
+        #expect(block?.contains("No passage") == false)
+    }
+
+    @Test func anOverBudgetDocumentStripsStopwordsToFindTailFact() {
+        let body = String(repeating: "What does this say about the regular quarterly update? ", count: 300)
+            + " UNIQUE_TAIL_FACT the warranty reserve doubled."
+        let content = AttachmentContent(
+            ref: ref(name: "report.txt", characters: body.count),
+            text: body,
+            extractedDocument: document(body)
+        )
+        let blocks = ChatContextPipeline.blocks(
+            contents: [content],
+            question: "What does this say about the warranty reserve?",
+            budget: 6_000
+        )
+        let block = blocks[content.ref.id]
+        #expect(block?.contains("UNIQUE_TAIL_FACT") == true)
+    }
+
+    @Test func aNoMatchSelectionBlockIsHonest() {
+        let selection = ChunkSelection(
+            attachmentID: "a1",
+            name: "report.txt",
+            reason: .noMatch
+        )
+        let content = AttachmentContent(ref: ref(name: "report.txt"), text: nil)
+        let block = ChatContextPipeline.block(for: selection, content: content)
+        #expect(block.contains("No passage"))
+        #expect(block.contains("do not invent"))
     }
 
     @Test func aPartialSelectionSaysSo() {

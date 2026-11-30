@@ -177,6 +177,13 @@ extension QuickViewModel {
         } else {
             pendingModelFreeze = nil
         }
+        // A reopened chat loads its retained attachments into `attachmentStore`
+        // asynchronously; wait for that load so an immediate follow-up sees
+        // the real document text and images instead of "Not loaded" stubs.
+        if let resumeTask = resumeAttachmentsTask {
+            await resumeTask.value
+            guard !Task.isCancelled else { return }
+        }
         // Draft attachments belong to the next question, not to a turn
         // being retried. A retry never waits on or consumes that draft.
         if !reasksTurn, !(await waitForReadingAttachments()) { return }

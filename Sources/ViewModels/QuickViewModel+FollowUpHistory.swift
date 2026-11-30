@@ -253,11 +253,16 @@ extension QuickViewModel {
     /// is the only source here; a role that was never archived stays missing
     /// and is never fetched again.
     func resumeRetainedAttachments(for conversation: QuickConversation) {
+        resumeAttachmentsTask?.cancel()
+        resumeAttachmentsTask = nil
         guard chatArchive != nil else { return }
         let refs = conversation.messages.flatMap(\.attachmentRefs)
         let conversationID = conversation.id.uuidString
-        Task { [weak self] in
+        let task = Task { [weak self] in
             guard let self, let chatArchive = self.chatArchive else { return }
+            defer {
+                if !Task.isCancelled { self.resumeAttachmentsTask = nil }
+            }
             // A turn in flight when the app quit is marked interrupted, so it
             // never reads as still streaming in the archive.
             if let record = try? await chatArchive.load(id: conversationID) {
@@ -281,6 +286,7 @@ extension QuickViewModel {
                 }
             }
             for ref in refs {
+                guard !Task.isCancelled else { return }
                 if self.attachmentStore.isLoaded(ref) { continue }
                 do {
                     guard let source = try await chatArchive.retainedSource(
@@ -340,6 +346,7 @@ extension QuickViewModel {
                 }
             }
         }
+        resumeAttachmentsTask = task
     }
 
     func persistCurrentConversation() {

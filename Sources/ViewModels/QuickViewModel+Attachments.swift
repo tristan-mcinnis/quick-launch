@@ -86,7 +86,7 @@ extension QuickViewModel {
         let typed = input
         // Hiding the launcher may clear its surface; the chips wait here.
         let kept = attachmentTray.handOff()
-        prepareForExternalAction?()
+        (suspendForExternalAction ?? prepareForExternalAction)?()
         let urls = await attachmentFilePicker.chooseFiles(allowedExtensions: AttachmentTray.openPanelFileExtensions)
         attachmentTray.adopt(kept)
         if urls.isEmpty {
@@ -520,7 +520,12 @@ extension QuickViewModel {
             }
             // Under the sent reference's key: the turn it belongs to reads it.
             attachmentStore.storeText(
-                AttachmentSessionStore.Text(text: text, kindLabel: content.kindLabel, notes: content.notes),
+                AttachmentSessionStore.Text(
+                    text: text,
+                    kindLabel: content.kindLabel,
+                    notes: content.notes,
+                    extractedDocument: content.extractedDocument
+                ),
                 for: ref
             )
             reattachStates[ref.id] = nil

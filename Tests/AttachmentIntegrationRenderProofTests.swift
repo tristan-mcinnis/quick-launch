@@ -107,28 +107,28 @@ struct AttachmentIntegrationRenderProofTests {
 
     @Test func rendersTheTrimLineNamingTheFile() async throws {
         for (appearance, suffix) in Self.appearances {
-            // A neutral follow-up is source-first: only the file this
-            // question carries is in scope, so the trim line names the one
-            // the budget cut, and the earlier file is not sent at all. The
-            // comparison below is what asks for the earlier file back.
-            let withheld = try await Self.trimmedThread(appearance, followUp: "Does the deck agree?")
-            let withheldLine = try #require(withheld.line)
-            #expect(withheldLine.contains("Deck.pptx"), "the carried file is named: \(withheldLine)")
+            // A follow-up with a second attachment keeps earlier files in scope
+            // instead of silently dropping them: the budget prioritizes the
+            // current file (Deck.pptx), stubs the earlier one (Budget.xlsx) when
+            // room runs out, and names both honestly in the trim line.
+            let followUp = try await Self.trimmedThread(appearance, followUp: "Does the deck agree?")
+            let followUpLine = try #require(followUp.line)
+            #expect(followUpLine.contains("Deck.pptx"), "the carried file is named: \(followUpLine)")
             #expect(
-                !withheldLine.contains("Budget.xlsx"),
-                "the earlier file is withheld, not reported: \(withheldLine)"
+                followUpLine.contains("Budget.xlsx"),
+                "the earlier file stays in scope and is reported when trimmed: \(followUpLine)"
             )
             #expect(
-                withheld.request.contains(#"name="Deck.pptx""#),
+                followUp.request.contains(#"name="Deck.pptx""#),
                 "the carried file's block rides the request"
             )
             #expect(
-                !withheld.request.contains("Budget.xlsx"),
-                "the withheld file is not restated on a neutral follow-up"
+                followUp.request.contains("Budget.xlsx"),
+                "the earlier file is kept in scope (stubbed if over budget) rather than silently dropped"
             )
-            try Self.save(try Self.renderQuickAI(withheld.vm, appearance: appearance), name: "wpd-trim-line-quick-ai-\(suffix).png")
-            let withheldWindow = AIChatWindowModel(chat: withheld.vm, defaults: Self.defaults())
-            try Self.save(try Self.renderAIChat(withheldWindow, appearance: appearance), name: "wpd-trim-line-ai-chat-\(suffix).png")
+            try Self.save(try Self.renderQuickAI(followUp.vm, appearance: appearance), name: "wpd-trim-line-quick-ai-\(suffix).png")
+            let followUpWindow = AIChatWindowModel(chat: followUp.vm, defaults: Self.defaults())
+            try Self.save(try Self.renderAIChat(followUpWindow, appearance: appearance), name: "wpd-trim-line-ai-chat-\(suffix).png")
 
             // Naming the earlier file brings the history back into scope: it
             // is in the request again, where the neutral follow-up dropped it
@@ -182,7 +182,7 @@ struct AttachmentIntegrationRenderProofTests {
         return (
             vm,
             vm.conversationMessages.last?.tools.first { $0.kind == .context }?.summary,
-            await service.lastPrompt ?? ""
+            await service.lastMessages.map(\.content).joined(separator: "\n")
         )
     }
 

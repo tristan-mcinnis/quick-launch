@@ -11,7 +11,7 @@ enum OOXMLTextExtractor {
     /// table cells are tab-separated and rows end a line. When that yields
     /// nothing, `NSAttributedString` reads the file, after the archive passed
     /// the ZIP limits.
-    static func word(data: Data) throws -> DocumentText {
+    static func word(data: Data) async throws -> DocumentText {
         let archive = try openArchive(data)
         let part = mainPart(archive, relationshipSuffix: "/officeDocument") ?? "word/document.xml"
         guard let xml = try readPart(archive, part) else { throw AttachmentFailure.wrongContent(.word) }
@@ -20,7 +20,7 @@ enum OOXMLTextExtractor {
             return DocumentText(text: text)
         }
         try inflateAll(archive)
-        return try AttributedDocumentReader.read(route: .docx, data: data)
+        return try await AttributedDocumentReader.read(route: .docx, data: data)
     }
 
     // MARK: OpenDocument
@@ -28,11 +28,11 @@ enum OOXMLTextExtractor {
     /// Checks the archive against the ZIP limits, and inflates its
     /// every entry through the capped reader, before `NSAttributedString`
     /// (which has no caps of its own) opens it.
-    static func openDocument(data: Data) throws -> DocumentText {
+    static func openDocument(data: Data) async throws -> DocumentText {
         let archive = try openArchive(data)
         guard archive.contains("content.xml") else { throw AttachmentFailure.wrongContent(.word) }
         try inflateAll(archive)
-        return try AttributedDocumentReader.read(route: .odt, data: data)
+        return try await AttributedDocumentReader.read(route: .odt, data: data)
     }
 
     /// Inflates every entry through the caps and throws the archive's

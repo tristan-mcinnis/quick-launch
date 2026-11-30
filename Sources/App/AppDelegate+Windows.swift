@@ -286,6 +286,7 @@ extension AppDelegate {
             selectedTextService: selectedTextService,
             applicationCatalog: applicationCatalog,
             launcherCatalog: launcherCatalog,
+            clipboardHistory: clipboardHistory,
             webSearchService: webSearchService,
             pageReader: pageReader,
             launcherUsage: launcherUsage,

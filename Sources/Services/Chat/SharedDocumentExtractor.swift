@@ -22,9 +22,34 @@ struct SharedDocumentExtractor: AttachmentExtracting {
         self.app = app
     }
 
+    /// Extensions whose extraction relies on AppKit's `NSAttributedString`
+    /// document importers, which must run on `@MainActor`. Routed through the
+    /// app-side extractor until `HouseChatDocuments` hops to `@MainActor`.
+    private static let mainThreadAttributedExtensions: Set<String> = [
+        "doc", "dot", "rtf", "rtfd", "odt", "ott",
+    ]
+
     func content(for source: AttachmentSource) async throws -> AttachmentContent {
         switch source {
         case .file(let url):
+            if Self.mainThreadAttributedExtensions.contains(url.pathExtension.lowercased()) {
+                var content = try await app.content(for: .file(url))
+                if content.extractedDocument == nil, let text = content.text {
+                    content.extractedDocument = ExtractedDocument(
+                        kind: AttachmentKind(rawValue: content.ref.kind.rawValue) ?? .word,
+                        kindLabel: content.kindLabel ?? content.ref.kind.displayName,
+                        name: content.ref.name,
+                        sections: [DocumentSection(text: text)],
+                        contentHash: content.ref.contentHash,
+                        byteCount: content.ref.byteCount,
+                        characterCount: content.ref.characterCount ?? text.count,
+                        text: text,
+                        path: content.ref.path ?? url.path,
+                        extractorVersion: content.ref.extractorVersion
+                    )
+                }
+                return content
+            }
             do {
                 return Self.content(try await documents.extract(fileURL: url))
             } catch let error as DocumentExtractionError {

@@ -301,7 +301,7 @@ extension QuickViewModel {
             requestInputFocus()
             return false
         }
-        prepareForExternalAction?()
+        (suspendForExternalAction ?? prepareForExternalAction)?()
         guard let attachment = await screenAwareness.captureArea() else {
             recoverFromExternalActionFailure?()
             requestInputFocus()

@@ -389,15 +389,15 @@ actor AttachmentExtractor {
         case .pdf:
             document = try await PDFTextExtractor.extract(data: data, recognizeText: recognizeText, progress: progress)
         case .docx:
-            document = try OOXMLTextExtractor.word(data: data)
+            document = try await OOXMLTextExtractor.word(data: data)
         case .pptx:
             document = try OOXMLTextExtractor.powerPoint(data: data)
         case .xlsx:
             document = try OOXMLTextExtractor.excel(data: data)
         case .odt:
-            document = try OOXMLTextExtractor.openDocument(data: data)
+            document = try await OOXMLTextExtractor.openDocument(data: data)
         case .doc, .rtf, .rtfd:
-            document = try AttributedDocumentReader.read(route: route, data: data, packageURL: resolved.url)
+            document = try await AttributedDocumentReader.read(route: route, data: data, packageURL: resolved.url)
         case .html:
             let html = PlainTextReader.decodeHTML(data)
             document = DocumentText(text: htmlText(html))
@@ -429,7 +429,8 @@ actor AttachmentExtractor {
             text: finished.text,
             image: nil,
             kindLabel: route.label,
-            notes: document.notes
+            notes: document.notes,
+            originalBytes: data
         )
     }
 
@@ -497,31 +498,35 @@ enum AttachmentImageReader {
 /// output.
 enum AttributedDocumentReader {
     /// `packageURL` is the `.rtfd` folder when the file is one; everything
-    /// else reads from `data`.
-    static func read(route: AttachmentRoute, data: Data, packageURL: URL? = nil) throws -> DocumentText {
-        let type: NSAttributedString.DocumentType
-        switch route {
-        case .doc: type = .docFormat
-        case .rtf: type = .rtf
-        case .rtfd: type = .rtfd
-        case .odt: type = .openDocument
-        case .docx: type = .officeOpenXML
-        default: throw AttachmentFailure.wrongContent(route.kind)
-        }
-        let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [.documentType: type]
-        let string: NSAttributedString
-        do {
-            if route == .rtfd, let packageURL,
-               (try? packageURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-                string = try NSAttributedString(url: packageURL, options: options, documentAttributes: nil)
-            } else {
-                string = try NSAttributedString(data: data, options: options, documentAttributes: nil)
+    /// else reads from `data`. Runs on `@MainActor` because AppKit's
+    /// `NSAttributedString` document importers (`.doc`, `.rtf`, `.odt`) are
+    /// not thread-safe off the main thread.
+    static func read(route: AttachmentRoute, data: Data, packageURL: URL? = nil) async throws -> DocumentText {
+        try await MainActor.run {
+            let type: NSAttributedString.DocumentType
+            switch route {
+            case .doc: type = .docFormat
+            case .rtf: type = .rtf
+            case .rtfd: type = .rtfd
+            case .odt: type = .openDocument
+            case .docx: type = .officeOpenXML
+            default: throw AttachmentFailure.wrongContent(route.kind)
             }
-        } catch {
-            throw AttachmentFailure.damaged
+            let options: [NSAttributedString.DocumentReadingOptionKey: Any] = [.documentType: type]
+            let string: NSAttributedString
+            do {
+                if route == .rtfd, let packageURL,
+                   (try? packageURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
+                    string = try NSAttributedString(url: packageURL, options: options, documentAttributes: nil)
+                } else {
+                    string = try NSAttributedString(data: data, options: options, documentAttributes: nil)
+                }
+            } catch {
+                throw AttachmentFailure.damaged
+            }
+            // Attachment characters (U+FFFC) stand for pictures; they are not text.
+            let text = string.string.replacingOccurrences(of: "\u{FFFC}", with: "")
+            return DocumentText(text: text)
         }
-        // Attachment characters (U+FFFC) stand for pictures; they are not text.
-        let text = string.string.replacingOccurrences(of: "\u{FFFC}", with: "")
-        return DocumentText(text: text)
     }
 }

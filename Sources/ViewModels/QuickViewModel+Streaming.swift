@@ -170,14 +170,16 @@ extension QuickViewModel {
         if (usedWebSearch || usedPageRead), !requestMessages.isEmpty {
             requestMessages[requestMessages.count - 1].content = effectivePrompt
         }
-        // Enforce the retrieval decision on this request copy: an
-        // out-of-scope turn's attachment blocks are dropped, so a source-first
-        // question never silently reads a whole history of files. The saved
-        // chat keeps every reference.
-        requestMessages = ChatContextPipeline.scopedMessages(
-            requestMessages,
-            execution: request.contextEvaluation?.execution
-        )
+        // Only strip out-of-scope turns when the user set an explicit
+        // `contextOverride`. By default, keep every turn's attachments in scope
+        // and let `AttachmentRequestComposer` prioritize the current turn first
+        // and trim older ones only when the model window is actually full.
+        if contextOverride != nil {
+            requestMessages = ChatContextPipeline.scopedMessages(
+                requestMessages,
+                execution: request.contextEvaluation?.execution
+            )
+        }
         // Each turn's attachments in front of its question, fitted into
         // their share of the answering model's window first.
         if !routesToVision {

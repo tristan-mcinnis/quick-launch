@@ -79,15 +79,25 @@ final class ScreenAwarenessService: ScreenAwarenessReading {
     static let maximumAppText = 4_000
     static let maximumElements = 400
     static let maximumDepth = 8
+    /// Per-call AX IPC timeout so a sluggish Electron/browser/Finder window
+    /// cannot stall the main thread for macOS's 6-second default.
+    nonisolated static let axMessagingTimeout: Float = 0.15
+    /// Whole-walk wall-clock ceiling for `readContext(for:)`.
+    nonisolated static let maximumWalkDuration: Duration = .milliseconds(400)
 
     func readContext(for target: SelectionTarget) -> CaptureContext {
         var context = CaptureContext(appName: target.applicationName)
         guard AXIsProcessTrusted() else { return context }
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: Self.maximumWalkDuration)
         let application = AXUIElementCreateApplication(target.processIdentifier)
+        AXUIElementSetMessagingTimeout(application, Self.axMessagingTimeout)
         guard let window = element(application, kAXFocusedWindowAttribute) else { return context }
+        AXUIElementSetMessagingTimeout(window, Self.axMessagingTimeout)
         context.windowTitle = string(window, kAXTitleAttribute)
 
         if let focused = element(application, kAXFocusedUIElementAttribute) {
+            AXUIElementSetMessagingTimeout(focused, Self.axMessagingTimeout)
             context.selectedText = string(focused, kAXSelectedTextAttribute)?.nilIfBlank
             if let value = string(focused, kAXValueAttribute)?.nilIfBlank, value.count <= 2_000 {
                 context.focusedValue = value
@@ -98,7 +108,7 @@ final class ScreenAwarenessService: ScreenAwarenessReading {
         var total = 0
         var visited = 0
         var url: String?
-        walk(window, depth: 0, visited: &visited) { node, role in
+        walk(window, depth: 0, visited: &visited, deadline: deadline, clock: clock) { node, role in
             if url == nil, role == "AXWebArea" {
                 url = string(node, "AXURL") ?? (attribute(node, "AXURL") as? URL)?.absoluteString
             }
@@ -115,24 +125,62 @@ final class ScreenAwarenessService: ScreenAwarenessReading {
             context.appText = String(collected.joined(separator: "\n").prefix(Self.maximumAppText))
         }
         if target.applicationName == "Finder" {
-            context.selectedFilePaths = Self.finderSelectedFilePaths(window: window)
+            context.selectedFilePaths = Self.finderSelectedFilePaths(window: window, deadline: deadline, clock: clock)
         }
         return context
     }
 
     /// The rows highlighted in a Finder list, gallery, or icon view, as file
     /// paths. Bounded to 20 so a Select All cannot flood the prompt.
-    static func finderSelectedFilePaths(window: AXUIElement) -> [String] {
+    static func finderSelectedFilePaths(
+        window: AXUIElement,
+        deadline: ContinuousClock.Instant = ContinuousClock().now.advanced(by: maximumWalkDuration),
+        clock: ContinuousClock = ContinuousClock()
+    ) -> [String] {
+        AXUIElementSetMessagingTimeout(window, axMessagingTimeout)
+        let direct = selectedURLPaths(in: window, attribute: kAXSelectedRowsAttribute)
+        if !direct.isEmpty { return direct }
+
+        // In Finder, selection usually lives on an inner AXOutline, AXBrowser,
+        // AXList, or AXGroup (icon/gallery view) rather than the window itself.
+        var queue: [(AXUIElement, Int)] = [(window, 0)]
+        var visited = 0
+        let containerRoles: Set<String> = ["AXOutline", "AXBrowser", "AXList", "AXTable", "AXGroup"]
+        while !queue.isEmpty, visited < maximumElements, clock.now < deadline {
+            let (node, depth) = queue.removeFirst()
+            visited += 1
+            AXUIElementSetMessagingTimeout(node, axMessagingTimeout)
+            var roleRef: CFTypeRef?
+            let role = (AXUIElementCopyAttributeValue(node, kAXRoleAttribute as CFString, &roleRef) == .success)
+                ? (roleRef as? String ?? "") : ""
+            if depth > 0, containerRoles.contains(role) {
+                let fromRows = selectedURLPaths(in: node, attribute: kAXSelectedRowsAttribute)
+                if !fromRows.isEmpty { return fromRows }
+                let fromChildren = selectedURLPaths(in: node, attribute: kAXSelectedChildrenAttribute)
+                if !fromChildren.isEmpty { return fromChildren }
+            }
+            guard depth < maximumDepth else { continue }
+            var childrenRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &childrenRef) == .success,
+               let children = childrenRef as? [AXUIElement] {
+                for child in children.prefix(40) {
+                    queue.append((child, depth + 1))
+                }
+            }
+        }
+        return []
+    }
+
+    private static func selectedURLPaths(in element: AXUIElement, attribute: String) -> [String] {
         var raw: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(
-            window,
-            kAXSelectedRowsAttribute as CFString,
-            &raw
-        ) == .success, let rows = raw as? [AXUIElement] else { return [] }
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &raw) == .success,
+              let items = raw as? [AXUIElement]
+        else { return [] }
         var paths: [String] = []
-        for row in rows.prefix(20) {
+        for item in items.prefix(20) {
+            AXUIElementSetMessagingTimeout(item, axMessagingTimeout)
             var value: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(row, "AXURL" as CFString, &value) == .success,
+            guard AXUIElementCopyAttributeValue(item, "AXURL" as CFString, &value) == .success,
                   let url = value as? URL ?? (value as? NSURL)?.absoluteURL
             else { continue }
             paths.append(url.path)
@@ -193,14 +241,25 @@ final class ScreenAwarenessService: ScreenAwarenessReading {
 
     // MARK: Accessibility helpers
 
-    private func walk(_ node: AXUIElement, depth: Int, visited: inout Int, visit: (AXUIElement, String) -> Void) {
-        guard depth <= Self.maximumDepth, visited < Self.maximumElements else { return }
+    private func walk(
+        _ node: AXUIElement,
+        depth: Int,
+        visited: inout Int,
+        deadline: ContinuousClock.Instant,
+        clock: ContinuousClock,
+        visit: (AXUIElement, String) -> Void
+    ) {
+        guard depth <= Self.maximumDepth, visited < Self.maximumElements, clock.now < deadline else { return }
         visited += 1
+        AXUIElementSetMessagingTimeout(node, Self.axMessagingTimeout)
         let role = string(node, kAXRoleAttribute) ?? ""
         visit(node, role)
-        guard let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement] else { return }
+        guard clock.now < deadline,
+              let children = attribute(node, kAXChildrenAttribute) as? [AXUIElement]
+        else { return }
         for child in children.prefix(80) {
-            walk(child, depth: depth + 1, visited: &visited, visit: visit)
+            if clock.now >= deadline { break }
+            walk(child, depth: depth + 1, visited: &visited, deadline: deadline, clock: clock, visit: visit)
         }
     }
 

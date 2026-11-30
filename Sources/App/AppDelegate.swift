@@ -315,6 +315,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         viewModel.prepareForExternalAction = { [weak self] in
             self?.hideOverlay()
         }
+        viewModel.suspendForExternalAction = { [weak self] in
+            self?.suspendOverlayForExternalAction()
+        }
         // A layout picked in the launcher acts on the AI Chat window when
         // that window is the one in front. Resolved on each call, so it is
         // simply absent until the chat window has been built.
@@ -696,6 +699,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // Keep the Screenshots badge and first entry honest without ever
         // touching the disk on the keystroke path.
         viewModel?.warmScreenshotCatalogIfStale()
+    }
+
+    /// Temporarily hides the overlay for an external action that returns to
+    /// the same draft (File… open panel, Selected Area capture). Unlike
+    /// `hideOverlay()`, this does not start the retention clear timer or drop
+    /// `selectionTarget`, so browsing the open panel never wipes Quick AI.
+    func suspendOverlayForExternalAction() {
+        guard let panel else { return }
+        overlayClearTask?.cancel()
+        overlayClearTask = nil
+        overlayRetentionID = nil
+        panel.orderOut(nil)
+        viewModel?.reset(.layers)
     }
 
     func hideOverlay() {

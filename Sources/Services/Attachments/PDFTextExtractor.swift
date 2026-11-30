@@ -84,6 +84,8 @@ enum PDFTextExtractor {
     }
 
     /// The page as an image with its long side at `ocrRenderPixels`.
+    /// Renders directly into a CoreGraphics bitmap context instead of
+    /// `PDFPage.thumbnail` (`NSImage`), which is not thread-safe off main.
     static func render(_ page: PDFPage) -> CGImage? {
         let bounds = page.bounds(for: .mediaBox)
         let rotated = page.rotation % 180 != 0
@@ -91,8 +93,29 @@ enum PDFTextExtractor {
         let height = rotated ? bounds.width : bounds.height
         guard width > 0, height > 0 else { return nil }
         let scale = CGFloat(AttachmentLimits.ocrRenderPixels) / max(width, height)
-        let size = NSSize(width: (width * scale).rounded(), height: (height * scale).rounded())
-        let thumbnail = page.thumbnail(of: size, for: .mediaBox)
-        return thumbnail.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        let pixelWidth = max(1, Int((width * scale).rounded()))
+        let pixelHeight = max(1, Int((height * scale).rounded()))
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        guard let context = CGContext(
+            data: nil,
+            width: pixelWidth,
+            height: pixelHeight,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: colorSpace,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else { return nil }
+        context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight))
+        context.scaleBy(x: scale, y: scale)
+        if page.rotation != 0 {
+            let angle = -CGFloat(page.rotation) * .pi / 180
+            context.translateBy(x: width / 2, y: height / 2)
+            context.rotate(by: angle)
+            context.translateBy(x: -bounds.width / 2, y: -bounds.height / 2)
+        }
+        context.translateBy(x: -bounds.origin.x, y: -bounds.origin.y)
+        page.draw(with: .mediaBox, to: context)
+        return context.makeImage()
     }
 }

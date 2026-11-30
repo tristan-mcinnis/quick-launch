@@ -48,7 +48,7 @@ enum ChatContextPipeline {
             return AttachmentDocument(attachmentID: content.ref.id.uuidString, document: document)
         }
         return context.select(
-            query: question,
+            query: cleanedQuery(from: question),
             documents: documents,
             budget: budget,
             intent: policy.classify(question)
@@ -56,6 +56,14 @@ enum ChatContextPipeline {
     }
 
     /// `[attachment id: rendered block]` for every document-backed source.
+    ///
+    /// When a document fits inside its share of `budget`, the whole document is
+    /// sent with its section citations rather than being chopped at
+    /// `DocumentContext`'s 2,000-character threshold or dropped on a lexical
+    /// mismatch. Only documents that exceed the budget fall back to passage
+    /// selection, and a lexical no-match on an over-budget document falls back
+    /// to distributed coverage so the model still sees representative passages
+    /// with an explicit partial-coverage note.
     static func blocks(
         contents: [AttachmentContent],
         question: String,
@@ -63,14 +71,123 @@ enum ChatContextPipeline {
         context: DocumentContext = .standard,
         policy: ContextPolicy = .standard
     ) -> [UUID: String] {
-        let plan = plan(contents: contents, question: question, budget: budget, context: context, policy: policy)
+        let docContents = contents.filter { $0.extractedDocument != nil }
+        guard !docContents.isEmpty else { return [:] }
+
+        // Fast path: when every document-backed source fits in the budget
+        // whole, send each one intact with its page/slide/sheet labels.
+        var wholeBlocks: [(content: AttachmentContent, block: String?)] = []
+        var totalWholeChars = 0
+        for content in docContents {
+            let rendered = wholeDocumentBlock(for: content)
+            wholeBlocks.append((content, rendered))
+            totalWholeChars += rendered?.count ?? 0
+        }
+        if totalWholeChars <= budget {
+            var result: [UUID: String] = [:]
+            for entry in wholeBlocks {
+                if let rendered = entry.block {
+                    result[entry.content.ref.id] = rendered
+                } else {
+                    result[entry.content.ref.id] = "[\(entry.content.ref.name) has no readable text.]"
+                }
+            }
+            return result
+        }
+
+        // Over-budget path: use passage selection sized to the actual budget
+        // (not capped at 12 chunks = 24 KB), strip stopwords so real terms
+        // drive ranking, and fall back to distributed coverage on a no-match.
+        let chunkSize = max(1, context.configuration.chunkCharacters)
+        var config = context.configuration
+        config.maximumChunksPerAttachment = max(
+            config.maximumChunksPerAttachment,
+            min(100, max(1, budget / chunkSize))
+        )
+        let sizedContext = DocumentContext(configuration: config)
+        let intent = policy.classify(question)
+        let query = cleanedQuery(from: question)
+
+        var remaining = max(0, budget)
         var result: [UUID: String] = [:]
-        for content in contents where content.extractedDocument != nil {
-            guard let selection = plan.selections[content.ref.id.uuidString] else { continue }
-            result[content.ref.id] = block(for: selection, content: content)
+        for entry in wholeBlocks {
+            let content = entry.content
+            guard let document = content.extractedDocument else { continue }
+            guard let whole = entry.block else {
+                result[content.ref.id] = "[\(content.ref.name) has no readable text.]"
+                continue
+            }
+            if whole.count <= remaining && whole.count <= AttachmentLimits.charactersPerAttachment {
+                result[content.ref.id] = whole
+                remaining = max(0, remaining - whole.count)
+                continue
+            }
+            let docBudget = min(remaining, AttachmentLimits.charactersPerAttachment)
+            let chunkSet = sizedContext.chunkSet(for: document, attachmentID: content.ref.id.uuidString)
+            var selection = sizedContext.select(
+                query: query,
+                in: chunkSet,
+                budget: docBudget,
+                intent: intent
+            )
+            if selection.reason == .noMatch && docBudget > 0 {
+                selection = sizedContext.select(
+                    query: query,
+                    in: chunkSet,
+                    budget: docBudget,
+                    intent: QuestionIntent(asksForBroadSummary: true)
+                )
+            }
+            let rendered = block(for: selection, content: content)
+            result[content.ref.id] = rendered
+            remaining = max(0, remaining - rendered.count)
         }
         return result
     }
+
+    /// Renders a whole document with its section labels, or `nil` when it has
+    /// no readable text.
+    static func wholeDocumentBlock(for content: AttachmentContent) -> String? {
+        guard let document = content.extractedDocument else { return nil }
+        let name = content.ref.name
+        let sections = document.sections.filter { !$0.text.isEmpty }
+        if !sections.isEmpty {
+            var lines: [String] = []
+            for section in sections {
+                let label = section.label.map { "\(name) · \($0)" } ?? name
+                lines.append("[\(label)]")
+                lines.append(section.text)
+            }
+            return lines.joined(separator: "\n")
+        }
+        guard let text = document.text, !text.isEmpty else { return nil }
+        return "[\(name)]\n\(text)"
+    }
+
+    /// Removes high-frequency English stopwords so lexical passage ranking
+    /// scores content terms instead of "what", "this", "does", or "about".
+    /// Falls back to the original question when every word was a stopword.
+    static func cleanedQuery(from question: String) -> String {
+        let parts = question.split(whereSeparator: { $0.isWhitespace })
+        let filtered = parts.filter { part in
+            let lowered = part.lowercased().trimmingCharacters(in: .punctuationCharacters)
+            return !lowered.isEmpty && !englishStopwords.contains(lowered)
+        }
+        guard !filtered.isEmpty else { return question }
+        return filtered.joined(separator: " ")
+    }
+
+    private static let englishStopwords: Set<String> = [
+        "a", "about", "an", "and", "any", "are", "as", "at", "be", "been", "being",
+        "but", "by", "can", "could", "did", "do", "does", "for", "from", "had",
+        "has", "have", "he", "her", "here", "him", "his", "how", "i", "if", "in",
+        "into", "is", "it", "its", "just", "me", "my", "no", "not", "of", "on",
+        "or", "our", "out", "please", "say", "says", "she", "should", "so", "some",
+        "tell", "than", "that", "the", "their", "them", "then", "there", "these",
+        "they", "this", "those", "to", "too", "up", "us", "very", "was", "we",
+        "were", "what", "when", "where", "which", "who", "why", "will", "with",
+        "would", "you", "your",
+    ]
 
     /// One source's block body: cited passages, or the honest line for a
     /// no-match, an empty document, or a budget cut.
