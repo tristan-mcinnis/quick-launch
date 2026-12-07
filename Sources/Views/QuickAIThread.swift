@@ -590,16 +590,16 @@ struct QuickAIThread: View {
                 .font(AQDesign.TypeToken.metadata)
                 .foregroundStyle(AQDesign.ColorToken.textSecondary)
                 .lineLimit(2)
-            Button(adding ? "Adding…" : "Add to Todoist") {
+            Button(adding ? "Adding…" : "Add to OpenBoard") {
                 Task { await viewModel.addProposedTodoist(proposal, answerID: answerID) }
             }
             .controlSize(.small)
             .disabled(adding || viewModel.harnessScripts == nil)
-            .help("Adds this task to your Todoist Inbox")
+            .help("Adds this card to OpenBoard")
         }
         .frame(maxWidth: House.Layout.quickAIAnswerMaxWidth, alignment: .leading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Proposed Todoist task: \(proposal.line)")
+        .accessibilityLabel("Proposed OpenBoard task: \(proposal.line)")
     }
 
     /// A change the model proposed: what changes and the one button that

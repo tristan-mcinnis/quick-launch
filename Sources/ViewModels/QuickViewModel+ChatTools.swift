@@ -313,7 +313,7 @@ extension QuickViewModel {
         do {
             _ = try await harnessScripts.addTodoist(proposal)
         } catch {
-            errorMessage = "Add to Todoist failed: \(error.localizedDescription)"
+            errorMessage = "Add to OpenBoard failed: \(error.localizedDescription)"
             requestInputFocus()
             return
         }
@@ -321,11 +321,11 @@ extension QuickViewModel {
         // The chat may have changed during the wait; find the answer again.
         if let index = currentConversation?.messages.firstIndex(where: { $0.id == answerID }) {
             var records = currentConversation?.messages[index].tools ?? []
-            records.append(ChatToolRecord(kind: .todoistAdded, summary: "Added to Todoist: \(proposal.line)", proposal: proposal))
+            records.append(ChatToolRecord(kind: .todoistAdded, summary: "Added to OpenBoard: \(proposal.line)", proposal: proposal))
             currentConversation?.messages[index].toolRecords = records
             persistCurrentConversation()
         }
-        confirmInComposer("Added to Todoist")
+        confirmInComposer("Added to OpenBoard")
         requestInputFocus()
     }
 
@@ -359,7 +359,7 @@ extension QuickViewModel {
     var pendingActionLabel: String? {
         switch pendingAction {
         case .add(let proposal, _):
-            todoistAddsInFlight.contains(proposal.id) ? "Adding…" : "Add to Todoist"
+            todoistAddsInFlight.contains(proposal.id) ? "Adding…" : "Add to OpenBoard"
         case .change(let change, _):
             changesInFlight.contains(change.id) ? "Working…" : change.actionLabel
         case nil: nil

@@ -77,9 +77,9 @@ enum HarnessScriptError: LocalizedError, Equatable {
 struct HarnessScripts: HarnessScripting {
     static let skillsRoot = FileManager.default.homeDirectoryForCurrentUser.appending(path: "skills", directoryHint: .isDirectory)
     static let plateScript = "plate/scripts/plate.py"
-    static let todoistScript = "plate/scripts/todoist-add.py"
+    static let todoistScript = "plate/scripts/openboard-add.py"
     static let calendarScript = "ic-calendar-ops/scripts/calendar-ops.py"
-    static let changeScript = "plate/scripts/todoist-change.py"
+    static let changeScript = "plate/scripts/openboard-change.py"
     /// The calendar subcommands that only read.
     static let calendarReads: Set<String> = ["agenda", "day", "free", "search"]
 
@@ -139,14 +139,14 @@ struct HarnessScripts: HarnessScripting {
         let line = output.split(separator: "\n").last.map(String.init) ?? ""
         guard let data = line.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { throw HarnessScriptError.failed("Todoist add gave no answer") }
-        if let error = object["error"] as? String { throw HarnessScriptError.failed("Todoist add failed: \(error)") }
-        guard let url = object["url"] as? String else { throw HarnessScriptError.failed("Todoist add gave no task link") }
+        else { throw HarnessScriptError.failed("OpenBoard add gave no answer") }
+        if let error = object["error"] as? String { throw HarnessScriptError.failed("OpenBoard add failed: \(error)") }
+        guard let url = object["url"] as? String else { throw HarnessScriptError.failed("OpenBoard add gave no task link") }
         return TodoistAdded(url: url)
     }
 
     func findTasks(_ words: String) async throws -> [TaskMatch] {
-        let object = try await json(Self.changeScript, ["find", words], timeout: Self.todoistTimeout, what: "Todoist search")
+        let object = try await json(Self.changeScript, ["find", words], timeout: Self.todoistTimeout, what: "OpenBoard search")
         let tasks = object["tasks"] as? [[String: Any]] ?? []
         return tasks.compactMap { task in
             guard let id = task["id"] as? String, let content = task["content"] as? String else { return nil }
@@ -179,7 +179,7 @@ struct HarnessScripts: HarnessScripting {
             try await write(change)
         } catch let error as ProcessRunnerError {
             guard case .timedOut = error else { throw error }
-            let place = change.kind == .moveEvent ? "Outlook" : "Todoist"
+            let place = change.kind == .moveEvent ? "Outlook" : "OpenBoard"
             throw HarnessScriptError.failed("\(place) did not answer in time, so the change may have gone through. Check \(place) before trying again.")
         }
     }
@@ -197,9 +197,9 @@ struct HarnessScripts: HarnessScripting {
             } else {
                 due = ["--due", change.to]
             }
-            _ = try await json(Self.changeScript, ["reschedule", change.targetID] + due, timeout: Self.writeTimeout, what: "Todoist change")
+            _ = try await json(Self.changeScript, ["reschedule", change.targetID] + due, timeout: Self.writeTimeout, what: "OpenBoard change")
         case .complete, .reopen:
-            _ = try await json(Self.changeScript, [change.kind.rawValue, change.targetID], timeout: Self.writeTimeout, what: "Todoist change")
+            _ = try await json(Self.changeScript, [change.kind.rawValue, change.targetID], timeout: Self.writeTimeout, what: "OpenBoard change")
         case .moveEvent:
             // Never `--send`: an event with attendees only prints a dry run,
             // which is a refusal here, not a move.

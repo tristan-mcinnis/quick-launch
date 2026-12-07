@@ -16,7 +16,8 @@ struct PlateItem: Codable, Sendable, Equatable, Hashable {
     /// What the row is, in words the model and the user both read.
     var kindName: String {
         switch key.split(separator: ":", maxSplits: 1).first.map(String.init) ?? key {
-        case "t": "Todoist task"
+        case "ob": "OpenBoard card"
+        case "t": "OpenBoard card"
         case "e": "work calendar event"
         case "c": "work calendar event"
         case "m": "work mail"
@@ -46,8 +47,8 @@ struct PlateSnapshot: Sendable, Equatable {
 
     /// plate.py's `ORDER` and `CAPS`.
     static let order = ["Do now", "Risks", "Waiting on you", "Next 3 days", "Waiting on others",
-                        "New mail", "Ready to review", "If you have time", "Clean up"]
-    static let caps = ["Waiting on you": 8, "Next 3 days": 5, "New mail": 4, "Ready to review": 4]
+                        "Board updates", "New mail", "Ready to review", "If you have time", "Clean up"]
+    static let caps = ["Waiting on you": 8, "Next 3 days": 5, "Board updates": 5, "New mail": 4, "Ready to review": 4]
     static let defaultCap = 8
 
     init(items: [PlateItem], text: String) {

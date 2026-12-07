@@ -393,13 +393,13 @@ struct ChatToolsViewModelTests {
             ChatToolRecord(kind: .todoistProposal, summary: proposal.line, proposal: proposal),
         ]
 
-        #expect(vm.quickAIComposerAction.label == "Add to Todoist")
+        #expect(vm.quickAIComposerAction.label == "Add to OpenBoard")
         vm.input = ""
         await vm.runPrimaryAnswerAction(skippingProposal: true)
         #expect(await harness.added.isEmpty, "⌘↩ is the answer's own action, never the task")
         await vm.submitTypedText()
         #expect(await harness.added == [proposal], "Return adds the task")
-        #expect(vm.composerConfirmation == "Added to Todoist")
+        #expect(vm.composerConfirmation == "Added to OpenBoard")
         #expect(vm.pendingTodoistProposal == nil)
         #expect(vm.quickAIComposerAction.label == paste, "Return goes back to the answer action")
     }
@@ -449,7 +449,7 @@ struct ChatToolsViewModelTests {
 
         await vm.addProposedTodoist(proposal, answerID: answer.id)
         #expect(await harness.added == [proposal])
-        #expect(vm.composerConfirmation == "Added to Todoist")
+        #expect(vm.composerConfirmation == "Added to OpenBoard")
         let after = try #require(vm.conversationMessages.last)
         #expect(vm.isTodoistProposalAdded(proposal, in: after))
         let saved = try #require(vm.history.first { $0.id == vm.currentConversation?.id })

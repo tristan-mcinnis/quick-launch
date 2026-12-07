@@ -262,7 +262,7 @@ extension ChatToolKind {
     var detail: String {
         switch self {
         case .memory: "Search notes and today's captures with recall"
-        case .tasks: "Read tasks and the plate; propose a Todoist task you confirm"
+        case .tasks: "Read tasks and the plate; propose an OpenBoard card you confirm"
         case .skills: "Read a skill from ~/.claude/skills"
         case .web: "Search the web and read a link"
         case .files: "Open a project folder or its current document in Work"

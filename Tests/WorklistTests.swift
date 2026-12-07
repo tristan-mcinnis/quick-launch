@@ -76,7 +76,7 @@ struct WorklistTests {
         guard case .ask(let focus) = vm.worklistCommand(for: "2") else { Issue.record("2 is a row"); return }
         #expect(focus.contains("“Run club”") && focus.contains("work calendar event") && focus.contains("no search first"))
         guard case .ask(let done) = vm.worklistCommand(for: "3 done") else { Issue.record("3 done"); return }
-        #expect(done == "Plate item 3, “Check the backup drive” (Todoist task, Wed 18 · p2): done")
+        #expect(done == "Plate item 3, “Check the backup drive” (OpenBoard card, Wed 18 · p2): done")
         #expect(vm.worklistCommand(for: "3. push to friday") != nil)
         guard case .ask(let verbFirst) = vm.worklistCommand(for: "move 2 to 18:00") else { Issue.record("verb first"); return }
         #expect(verbFirst.hasSuffix("“Run club” (work calendar event, Today): move to 18:00"))
@@ -110,7 +110,7 @@ struct WorklistTests {
         vm.input = "3 done"
         await vm.submitTypedText()
         let sent = await mock.lastMessages
-        #expect(sent.last?.content == "Plate item 3, “Check the backup drive” (Todoist task, Wed 18 · p2): done")
+        #expect(sent.last?.content == "Plate item 3, “Check the backup drive” (OpenBoard card, Wed 18 · p2): done")
 
         // Return in the composer takes the same road, past aliases and math.
         await mock.setResponses([StreamDelta(text: "Shown.", finishReason: "stop")])
