@@ -22,6 +22,19 @@ extension QuickViewModel {
         )
     }
 
+    /// Tool-command names matching the current `input`, sorted by name.
+    /// The same conditions as the saved-prompt autocomplete, so the two
+    /// lists never disagree about when a slash line is being typed. The
+    /// commands are built-ins, so they match by prefix, not by fuzzy score.
+    var toolCommandMatches: [ChatToolCommand] {
+        guard pendingImage == nil, catalogScope == nil, pendingQuickLinkID == nil else { return [] }
+        guard input.hasPrefix("/") else { return [] }
+        let rest = String(input.dropFirst())
+        if rest.contains(where: { $0.isWhitespace }) { return [] }
+        if rest.isEmpty { return ChatToolCommand.all.sorted { $0.name < $1.name } }
+        return ChatToolCommand.all.filter { $0.name.hasPrefix(rest) }.sorted { $0.name < $1.name }
+    }
+
     var actionMatches: [SavedPrompt] {
         settings.savedPrompts.enumerated().compactMap { ordinal, action -> (SavedPrompt, Int, Int)? in
             let score = [

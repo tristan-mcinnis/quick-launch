@@ -262,6 +262,43 @@ struct OverlayView: View {
                 }
             }
 
+            // Tool-command autocomplete: the built-ins come first, above
+            // the user's own saved prompts.
+            if !viewModel.isApplicationActionPanePresented,
+               !viewModel.isCatalogActionPanePresented,
+               !viewModel.isTransformChooserPresented,
+               !viewModel.toolCommandMatches.isEmpty {
+                HouseDivider()
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(viewModel.toolCommandMatches) { command in
+                        Button {
+                            viewModel.complete(toolCommand: command)
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "sparkles")
+                                    .font(AQDesign.TypeToken.detail.weight(.semibold))
+                                    .foregroundStyle(AQDesign.ColorToken.textTertiary)
+                                    .frame(width: 16)
+                                Text("/" + command.name)
+                                    .font(AQDesign.TypeToken.codeLabel)
+                                    .foregroundStyle(AQDesign.ColorToken.emphasis)
+                                Text(command.detail)
+                                    .font(AQDesign.TypeToken.detail)
+                                    .foregroundStyle(AQDesign.ColorToken.textTertiary)
+                                    .lineLimit(1)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 8)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Tool commands")
+            }
+
             // Saved-prompt autocomplete
             if !viewModel.isApplicationActionPanePresented,
                !viewModel.isCatalogActionPanePresented,

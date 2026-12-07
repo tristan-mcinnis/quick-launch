@@ -136,6 +136,10 @@ extension QuickViewModel {
     /// opens the surface empty. Returns `false` when Tab should be left to
     /// the text field.
     func handleTab() -> Bool {
+        if !toolCommandMatches.isEmpty {
+            completeFirstToolCommand()
+            return true
+        }
         if !savedPromptMatches.isEmpty {
             completeFirstFuzzyAlias()
             return true

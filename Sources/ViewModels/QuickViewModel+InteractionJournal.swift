@@ -435,6 +435,18 @@ extension QuickViewModel {
         complete(savedPrompt: first)
     }
 
+    /// Replace `input` with `/name ` so the user can keep typing after
+    /// committing to a tool command.
+    func complete(toolCommand: ChatToolCommand) {
+        input = "/" + toolCommand.name + " "
+        requestInputFocus()
+    }
+
+    func completeFirstToolCommand() {
+        guard let first = toolCommandMatches.first else { return }
+        complete(toolCommand: first)
+    }
+
     /// What Return means for the current input, in one fixed precedence.
     /// Live ranking (`rankLauncherMatches`) and Return both derive from the
     /// same rules: exact alias, then a deterministic local answer, then the
@@ -459,6 +471,8 @@ extension QuickViewModel {
         case launcherRow(Int)
         /// A bare `/ali` that fuzzy-matches one saved prompt: complete and run.
         case fuzzyAliasCompletion
+        /// A bare `/cal` that names one tool command: complete and run.
+        case toolCommandCompletion
         /// Unmatched root-search text: it runs the first Fallback Command.
         /// `nil` is the empty list, where Return runs nothing.
         case fallbackCommand(String?)
@@ -474,6 +488,9 @@ extension QuickViewModel {
         if hasPendingAttachment { return .attachment }
         if inputMode != nil { return .inputMode }
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A tool command is a built-in: it wins over a saved-prompt alias,
+        // exactly as it does in the chat composer.
+        if isBareAliasQuery, toolCommandMatches.first != nil { return .toolCommandCompletion }
         if pendingQuickLink == nil, exactCommandAlias() != nil { return .commandAlias }
         if isAnswerActive {
             if trimmed.isEmpty { return .answerIdle }
@@ -627,6 +644,11 @@ extension QuickViewModel {
         case .fuzzyAliasCompletion:
             if let first = savedPromptMatches.first {
                 input = settings.savedPromptPrefix + first.alias
+            }
+            await submit()
+        case .toolCommandCompletion:
+            if let first = toolCommandMatches.first {
+                input = "/" + first.name
             }
             await submit()
         }

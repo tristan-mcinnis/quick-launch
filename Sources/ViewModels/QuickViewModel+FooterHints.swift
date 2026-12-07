@@ -126,7 +126,7 @@ extension QuickViewModel {
             }
             return hints
         }
-        if !savedPromptMatches.isEmpty {
+        if !toolCommandMatches.isEmpty || !savedPromptMatches.isEmpty {
             return [
                 FooterHint(label: "Complete", keys: ["⇥"]),
                 FooterHint(label: "Run", keys: ["↩"]),

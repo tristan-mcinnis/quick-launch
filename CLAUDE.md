@@ -108,9 +108,11 @@ exactly like the model's own tool call (`ChatToolCommandResolver`).
 Grounded forms hand the rest of the line to the model with a one-turn
 directive to call exactly that tool (`PreparedRequest.toolGroundingDirective`,
 cleared on the next submit): `/todo`, `/event`, `/move`, `/cancel`, `/draft`.
-Nothing here writes without the user's Return, as before. Tool commands win
-over saved prompts and skills; unknown subverbs are refused locally, never
-sent.
+Nothing here writes without the user's Return, as before. The commands are
+also root-search rows (`toolCommandMatches`): typing `/` in the launcher
+lists them above the saved prompts, Tab completes, Return runs. Tool
+commands win over saved prompts and skills; unknown subverbs are refused
+locally, never sent.
 
 **Comms reads and the Slack draft, approved 2026-12-07** (Tristan: "all four
 above", built by deepseek-flash subagents, integrated by pi): the chat may also
