@@ -18,6 +18,17 @@ extension QuickViewModel {
     /// Everything the composer answers to, in one list.
     var slashCommandCatalog: [SlashCommand] {
         var rows = SlashCommand.builtIns
+        // The chat tools: each one already runs, or grounds the model on one
+        // named tool, when typed. They read no disk of their own, so they are
+        // listed without a skill or saved-prompt read.
+        rows += ChatToolCommand.all.map { command in
+            SlashCommand(
+                name: command.name,
+                title: command.title,
+                detail: command.detail,
+                kind: .chatTool
+            )
+        }
         if settings.savedPromptPrefix == "/" {
             rows += settings.savedPrompts.map { prompt in
                 SlashCommand(
@@ -154,6 +165,10 @@ extension QuickViewModel {
     func slashSkillName(in text: String) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("/") else { return nil }
+        // A tool command wins: `/plate` is the plate, never a skill folder
+        // with that name. The saved prompts below already lose to the tools
+        // in `knownChatCommandNames`; this keeps skills behind them too.
+        guard ChatToolCommandResolver.resolve(trimmed) == nil else { return nil }
         let first = trimmed.dropFirst().split(whereSeparator: { $0.isWhitespace }).first.map(String.init)
         guard let first, !first.isEmpty else { return nil }
         // A saved prompt or a built-in wins: a skill may not shadow them.
@@ -168,5 +183,23 @@ extension QuickViewModel {
     var slashSkillNotice: String? {
         guard let name = slashSkillName(in: input) else { return nil }
         return "Runs the \(name) skill"
+    }
+
+    // MARK: - Chat tools as commands
+
+    /// The one line the composer shows while a chat-tool command is drafted:
+    /// `/plate` says it runs now, and a proposing line (`/todo buy milk`)
+    /// says it still needs Return, so a proposal is never mistaken for a
+    /// write. Nil for a malformed line, which answers with its own refusal.
+    var slashToolNotice: String? {
+        guard let resolution = ChatToolCommandResolver.resolve(input) else { return nil }
+        switch resolution {
+        case .run(let command, _, _):
+            return "Runs \(command.title) now"
+        case .ground(let command, _, _):
+            return "Uses \(command.title); Return proposes, you confirm"
+        case .refused:
+            return nil
+        }
     }
 }

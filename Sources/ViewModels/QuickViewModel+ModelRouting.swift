@@ -245,7 +245,8 @@ extension QuickViewModel {
     func systemInstruction(
         for provider: InferenceProvider,
         grounded: Bool,
-        assistantInstruction: String? = nil
+        assistantInstruction: String? = nil,
+        extra: String? = nil
     ) -> String {
         // The date only, so the prompt stays the same all day and the
         // provider's prompt cache holds; the calendar and plate results carry
@@ -256,7 +257,8 @@ extension QuickViewModel {
             surfacePrompt: settings.surfaceSystemPrompt(forChat: isAIChatWindow),
             grounded: grounded,
             lane: provider.kind == .commandLine ? .commandLine : .model,
-            assistantInstruction: assistantInstruction
+            assistantInstruction: assistantInstruction,
+            extra: extra
         )
         let today = Self.todayLine(now())
         return instruction.isEmpty ? today : instruction + "\n\n" + today
@@ -282,6 +284,9 @@ extension QuickViewModel {
         /// either way now; this adds the sentence that keeps the answer on
         /// the attached material (`ChatContextGate.groundingDirective`).
         grounded: Bool = false,
+        /// A per-turn directive appended to the system instruction after the
+        /// grounding sentence (a tool slash command's, for example).
+        groundingExtra: String? = nil,
         attachmentTrim: ContextBudget.Trim = ContextBudget.Trim(),
         roundRecorder: ChatRoundRecorder? = nil
     ) -> (any QuickService)? {
@@ -322,7 +327,7 @@ extension QuickViewModel {
                 baseURL: url,
                 modelName: model,
                 apiKey: apiKeyProvider(provider.id),
-                systemPrompt: systemInstruction(for: provider, grounded: grounded),
+                systemPrompt: systemInstruction(for: provider, grounded: grounded, extra: groundingExtra),
                 webSearch: webSearch,
                 tools: chatTools && !textOnly
                     ? ChatToolbox(
@@ -346,7 +351,7 @@ extension QuickViewModel {
             return CommandQuickService(
                 configuration: command,
                 model: model,
-                systemPrompt: systemInstruction(for: provider, grounded: grounded)
+                systemPrompt: systemInstruction(for: provider, grounded: grounded, extra: groundingExtra)
             )
         }
     }

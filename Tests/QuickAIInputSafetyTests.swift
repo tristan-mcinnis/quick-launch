@@ -193,9 +193,12 @@ struct QuickAIInputSafetyTests {
     }
 
     @Test func aRootAliasWithoutASourceHasAVisibleArgumentField() async {
-        let action = SavedPrompt(alias: "draft", prompt: "Write for {argument name=\"audience\"}")
+        // Not `/draft`: that name is a chat tool now, and a tool wins over a
+        // saved prompt (`knownChatCommandNames`). Any alias that is not a tool
+        // name shows the same field.
+        let action = SavedPrompt(alias: "writeup", prompt: "Write for {argument name=\"audience\"}")
         let vm = QuickViewModel(settings: settings(action), service: MockQuickService())
-        vm.input = "/draft"
+        vm.input = "/writeup"
         await vm.submit()
         #expect(vm.isQuickAIPresented)
         #expect(vm.isTransformArgumentFieldPresented)

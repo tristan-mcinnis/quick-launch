@@ -96,6 +96,22 @@ for that exact event, and the model's call can never reach `--send`. This is
 the only `--send` in the app. A cancelled event is gone; `undoableChange`
 never offers it, so ⌘Z skips it.
 
+**Tool slash commands, approved 2026-12-07** (Tristan: "we should turn
+those quick ai functions into slash commands", researched on the Raycast
+manual by subagents): the composer's `/` palette now lists one command per
+chat tool family (`ChatToolCommand.all`, "Tool" section). Deterministic
+forms run the tool at once with no model call: `/plate`, `/calendar
+[agenda|day|free|search]`, `/slack [unreads|new|history|replies|search]`,
+`/mail [inbox|search|show|thread]`, `/float
+[people|projects|tasks|timeoffs|status]`, `/memory <query>`, each validated
+exactly like the model's own tool call (`ChatToolCommandResolver`).
+Grounded forms hand the rest of the line to the model with a one-turn
+directive to call exactly that tool (`PreparedRequest.toolGroundingDirective`,
+cleared on the next submit): `/todo`, `/event`, `/move`, `/cancel`, `/draft`.
+Nothing here writes without the user's Return, as before. Tool commands win
+over saved prompts and skills; unknown subverbs are refused locally, never
+sent.
+
 **Comms reads and the Slack draft, approved 2026-12-07** (Tristan: "all four
 above", built by deepseek-flash subagents, integrated by pi): the chat may also
 read Slack (`read_slack`: unreads, new, history, replies, search, through

@@ -20,7 +20,7 @@ struct ChatPreSendControls: View {
 
     private var showsDestination: Bool { !viewModel.chatDestinationIsRoutine }
     private var showsAnything: Bool {
-        showsDestination || viewModel.refusedCommandText != nil || viewModel.slashSkillNotice != nil
+        showsDestination || viewModel.refusedCommandText != nil || viewModel.slashSkillNotice != nil || viewModel.slashToolNotice != nil
     }
 
     var body: some View {
@@ -33,6 +33,7 @@ struct ChatPreSendControls: View {
                     }
                 }
                 skillNotice
+                toolNotice
                 sendAsText
             }
             .padding(.horizontal, House.Spacing.lg)
@@ -43,6 +44,28 @@ struct ChatPreSendControls: View {
     }
 
     // MARK: - Skill
+
+    /// A tool command in the draft runs a chat tool now, or hands the line
+    /// to the model with a directive to call exactly that tool. One line
+    /// before Send says which, so it never happens silently.
+    @ViewBuilder
+    private var toolNotice: some View {
+        if let notice = viewModel.slashToolNotice {
+            HStack(spacing: House.Spacing.xxs) {
+                Image(systemName: "sparkles")
+                    .font(AQDesign.TypeToken.footnote.weight(.semibold))
+                    .foregroundStyle(AQDesign.ColorToken.textTertiary)
+                    .accessibilityHidden(true)
+                Text(notice)
+                    .font(AQDesign.TypeToken.metadata)
+                    .foregroundStyle(AQDesign.ColorToken.textSecondary)
+                    .lineLimit(1)
+                Spacer(minLength: House.Spacing.xs)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(notice)
+        }
+    }
 
     /// A skill command in the draft puts up to twelve thousand characters of
     /// guidance in front of the question. That is worth one line before

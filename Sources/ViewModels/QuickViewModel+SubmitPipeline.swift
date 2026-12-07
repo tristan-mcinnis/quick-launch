@@ -132,6 +132,12 @@ extension QuickViewModel {
         /// The retrieval and tool gate resolved for this request: what may
         /// be read, and which broad tools may be offered and run.
         var contextEvaluation: ChatContextEvaluation?
+        /// The sentence this turn's system prompt carries when the line named
+        /// a tool rather than asking a question (`/todo buy milk`,
+        /// `ChatToolCommandResolver.groundingDirective`). It rides the request
+        /// struct, which is built fresh for every turn, so a directive can
+        /// never leak into the next one.
+        var toolGroundingDirective: String?
 
         var submittedImage: QuickImageAttachment? { submittedImages.last }
 
@@ -367,6 +373,10 @@ extension QuickViewModel {
         // handled locally instead of being sent to a model as prompt text.
         // Ordinary Return keeps showing the local error; only the explicit
         // Send as Text action (`sendAsTextOnce`) bypasses this.
+        // The directive a grounded command adds to this turn's prompt. It is
+        // local to this turn: a fresh request is built on every submit, so
+        // nothing from an earlier command can ride a later question.
+        var toolGroundingDirective: String?
         if !reasksTurn, !sendAsTextOnce,
            let outcome = quickCommandOutcome(for: submittedInput) {
             switch outcome {
@@ -376,12 +386,37 @@ extension QuickViewModel {
             case .clearChat:
                 performClearChatCommand()
                 return nil
+            case .appCommand:
+                // A chat tool named as a command. A read runs now and its
+                // answer is a turn of the chat; a proposal goes to the model
+                // as the clean rest of the line, with a directive to call
+                // that one tool; a malformed line is refused here and never
+                // sent, exactly like an unknown command.
+                guard let resolution = ChatToolCommandResolver.resolve(submittedInput) else { break }
+                switch resolution {
+                case .refused(_, let message):
+                    refusedCommandText = submittedInput
+                    errorMessage = message
+                    requestInputFocus()
+                    return nil
+                case .run:
+                    await runChatToolCommand(resolution)
+                    return nil
+                case .ground(let command, let tool, let prompt):
+                    // The saved question and the thread show what the user
+                    // typed after the command, not the command's name.
+                    submittedInput = prompt
+                    toolGroundingDirective = ChatToolCommandResolver.groundingDirective(
+                        for: command,
+                        tool: tool
+                    )
+                }
             case .unknownCommand(_, let message):
                 refusedCommandText = submittedInput
                 errorMessage = message
                 requestInputFocus()
                 return nil
-            case .appCommand, .notACommand:
+            case .notACommand:
                 break
             }
         }
@@ -636,7 +671,8 @@ extension QuickViewModel {
             actionTarget: actionTarget,
             effectivePrompt: effectivePrompt,
             chatShowedAnswer: chatShowsAnswer,
-            contextEvaluation: contextEvaluation
+            contextEvaluation: contextEvaluation,
+            toolGroundingDirective: toolGroundingDirective
         )
     }
 
@@ -870,6 +906,78 @@ extension QuickViewModel {
             recordJournal(kind: .actionFailed, scope: learningScope, detail: "command-error")
         }
         isFollowUpQueued = false
+        requestInputFocus()
+    }
+}
+
+// MARK: - Chat tools as commands
+
+extension QuickViewModel {
+    /// The toolbox the request path hands the model, built the same way, so a
+    /// typed `/plate` and the model's own `show_plate` call reach the same
+    /// backends with the same defaults.
+    func makeChatToolbox() -> ChatToolbox? {
+        ChatToolbox(
+            enabled: chatTools,
+            memory: memoryService,
+            skills: skillLibrary,
+            pages: pageReader,
+            workFiles: workItemResolver,
+            opener: fileOpener,
+            harness: harnessScripts
+        )
+    }
+
+    /// The deterministic lane of a chat-tool command: the tool runs here, on
+    /// the user's own line, and its answer becomes a turn of the chat. No
+    /// model is called, and nothing here writes: a proposal tool is never on
+    /// this lane.
+    ///
+    /// A failure keeps the command line in the composer so it can be fixed
+    /// and run again, and leaves the chat untouched.
+    func runChatToolCommand(_ resolution: ChatToolCommandResolution) async {
+        guard case let .run(command, tool, arguments) = resolution else { return }
+        // The line is a real command now, so no earlier refusal's Send as
+        // Text affordance may stand beside it.
+        refusedCommandText = nil
+        let outcome = await makeChatToolbox()?.run(tool, arguments: arguments)
+        guard let outcome, outcome.status == .succeeded else {
+            errorMessage = "The \(command.name) command could not run: "
+                + (outcome?.content ?? "tool unavailable")
+            requestInputFocus()
+            return
+        }
+        errorMessage = nil
+        threadError = nil
+        webSearchNote = nil
+        // The reader stays on the answer. A command typed from root search
+        // opens the chat it just wrote to, as a sent question would.
+        if !isQuickAIPresented { openQuickAI() }
+        // The command line is the question and the tool's answer is the
+        // reply, so the chat reads as a question and an answer and the next
+        // model turn gets a history it can follow.
+        let question = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if currentConversation == nil {
+            currentConversation = QuickConversation(
+                providerID: activeProvider?.id ?? UUID(),
+                model: activeModelID ?? ""
+            )
+        }
+        // The title comes from what the user typed, on the first turn only.
+        if currentConversation?.messages.contains(where: { $0.role == .user }) == false {
+            currentConversation?.titleSource = question
+        }
+        currentConversation?.messages.append(QuickMessage(role: .user, content: question))
+        currentConversation?.messages.append(
+            QuickMessage(
+                role: .assistant,
+                content: outcome.content,
+                toolRecords: [outcome.record]
+            )
+        )
+        currentConversation?.updatedAt = Date()
+        persistCurrentConversation()
+        input = ""
         requestInputFocus()
     }
 }

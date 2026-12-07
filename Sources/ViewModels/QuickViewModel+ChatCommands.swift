@@ -3,9 +3,11 @@ import HouseChatCore
 
 /// Built-in slash commands and the composer's context-scope seam.
 ///
-/// `/new` and `/clear` are the shared core's reserved commands. Quick Launch
-/// has no app commands of its own today, so the router only keeps every other
-/// slash line local: an unknown command is an error, never prompt text. A
+/// `/new` and `/clear` are the shared core's reserved commands. Above them,
+/// the chat tools can be named directly (`/plate`, `/slack history #team`,
+/// `/todo buy milk`): a read runs at once, a proposal is sent with one tool
+/// named, and a malformed line is refused locally. Every other slash line is
+/// kept local too: an unknown command is an error, never prompt text. A
 /// refused line is sent only by the explicit `sendRefusedCommandAsText`
 /// action; ordinary Return and ⌘Return never bypass the refusal.
 ///
@@ -13,8 +15,8 @@ import HouseChatCore
 /// is computed from the real `ChatContextGate` decision for what is in the
 /// composer, never from the override alone.
 extension QuickViewModel {
-    /// App commands this build knows. Empty: the router is ready for RTI's
-    /// `/meeting` style commands, but Quick Launch has none.
+    /// The app commands this build knows beyond the shared core's own: none.
+    /// The chat tools are unioned in below, from their one list.
     static var knownChatCommands: Set<String> { [] }
 
     /// The command a line is, or nil for ordinary prompt text.
@@ -41,6 +43,11 @@ extension QuickViewModel {
     /// `SavedPromptResolver` exactly as before. The built-ins still win.
     var knownChatCommandNames: Set<String> {
         var names = Self.knownChatCommands
+        // The chat tools a line may name (`/plate`, `/slack history #team`,
+        // `/todo buy milk`). They are known whatever the prefix is: the
+        // palette lists them only under `/`, but a line the resolver answers
+        // must never reach the unknown-command refusal.
+        names.formUnion(ChatToolCommand.all.map { "/" + $0.name })
         guard settings.savedPromptPrefix == "/" else { return names }
         names.formUnion(settings.savedPrompts.map { "/" + $0.alias })
         // A skill named in the draft is a command this build answers to

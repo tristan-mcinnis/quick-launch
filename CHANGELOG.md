@@ -2,6 +2,11 @@
 
 ## Unreleased — 2026-11-18
 
+- **Slash commands for the chat tools.** Type `/` in a chat: `/plate`,
+  `/calendar`, `/slack`, `/mail`, `/float` and `/memory <words>` run the
+  read at once; `/todo`, `/event`, `/move`, `/cancel` and `/draft` hand the
+  line to the model with that exact tool, and writes still wait for your
+  Return. Unknown forms are refused locally.
 - **Slack, work mail and Float in chat.** Say "any slack messages for me",
   "draft a slack to Pat: …", "what's new in my work inbox" or "who is off on
   friday". Slack reads (unreads, channels, threads, search), work-mail reads

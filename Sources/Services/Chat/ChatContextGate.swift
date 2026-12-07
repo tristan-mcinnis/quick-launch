@@ -98,11 +98,14 @@ struct ChatContextGate: Sendable {
         attached source and the conversation alone.
         """
 
-    /// `prompt` with the grounding sentence when the request is grounded.
-    static func systemPrompt(_ prompt: String, grounded: Bool) -> String {
-        guard grounded else { return prompt }
-        guard !prompt.isEmpty else { return groundingDirective }
-        return prompt + "\n\n" + groundingDirective
+    /// `prompt` with the grounding sentence when the request is grounded,
+    /// plus a turn's own directive (a tool command's, for example) after it.
+    static func systemPrompt(_ prompt: String, grounded: Bool, extra: String? = nil) -> String {
+        var parts: [String] = []
+        if !prompt.isEmpty { parts.append(prompt) }
+        if grounded { parts.append(groundingDirective) }
+        if let extra, !extra.isEmpty { parts.append(extra) }
+        return parts.isEmpty ? (grounded ? groundingDirective : "") : parts.joined(separator: "\n\n")
     }
 
     /// Which provider lane reads a request's instruction. The model lane
@@ -119,10 +122,11 @@ struct ChatContextGate: Sendable {
     static func instruction(
         surfacePrompt: String,
         grounded: Bool,
-        lane: InstructionLane
+        lane: InstructionLane,
+        extra: String? = nil
     ) -> String {
         switch lane {
-        case .model: systemPrompt(surfacePrompt, grounded: grounded)
+        case .model: systemPrompt(surfacePrompt, grounded: grounded, extra: extra)
         case .commandLine: surfacePrompt
         }
     }
@@ -146,12 +150,14 @@ struct ChatContextGate: Sendable {
         surfacePrompt: String,
         grounded: Bool,
         lane: InstructionLane,
-        assistantInstruction: String? = nil
+        assistantInstruction: String? = nil,
+        extra: String? = nil
     ) -> String {
         let laneInstruction = instruction(
             surfacePrompt: surfacePrompt,
             grounded: grounded,
-            lane: lane
+            lane: lane,
+            extra: extra
         )
         return [assistantInstruction ?? "", laneInstruction]
             .filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }

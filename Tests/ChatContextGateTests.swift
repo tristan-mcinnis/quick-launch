@@ -150,4 +150,47 @@ struct ChatContextGateTests {
         #expect(receipt.budgetCharacters == 4_000)
         #expect(receipt.rationale?.isEmpty == false)
     }
+
+    // MARK: - The system prompt
+
+    /// A turn's own directive (a tool command's) comes after the grounding
+    /// sentence, so the source rule is read first.
+    @Test func aTurnsDirectiveFollowsTheGroundingSentence() throws {
+        let prompt = ChatContextGate.systemPrompt(
+            "You are Quick AI.",
+            grounded: true,
+            extra: "Call propose_todoist_task with it."
+        )
+        #expect(prompt.hasPrefix("You are Quick AI."))
+        let grounding = try #require(prompt.range(of: ChatContextGate.groundingDirective))
+        let extra = try #require(prompt.range(of: "Call propose_todoist_task with it."))
+        #expect(grounding.lowerBound < extra.lowerBound, "the directive comes last")
+        #expect(prompt.contains("You are Quick AI."))
+    }
+
+    @Test func nothingToAddLeavesAnEmptyPromptEmpty() {
+        #expect(ChatContextGate.systemPrompt("", grounded: false, extra: nil) == "")
+        #expect(ChatContextGate.systemPrompt("", grounded: false, extra: "") == "")
+        // A grounded turn with no prompt is still told to stay on its source.
+        #expect(ChatContextGate.systemPrompt("", grounded: true, extra: nil) == ChatContextGate.groundingDirective)
+        // A directive alone is carried rather than dropped.
+        #expect(ChatContextGate.systemPrompt("", grounded: false, extra: "Call show_plate.") == "Call show_plate.")
+    }
+
+    /// The command-line lane has never carried the grounding sentence, and
+    /// does not start with a tool command's directive either.
+    @Test func theCommandLineLaneIgnoresTheExtra() {
+        #expect(ChatContextGate.instruction(
+            surfacePrompt: "base",
+            grounded: true,
+            lane: .commandLine,
+            extra: "Call propose_todoist_task."
+        ) == "base")
+        #expect(ChatContextGate.instruction(
+            surfacePrompt: "base",
+            grounded: true,
+            lane: .model,
+            extra: "Call propose_todoist_task."
+        ) == ChatContextGate.systemPrompt("base", grounded: true, extra: "Call propose_todoist_task."))
+    }
 }

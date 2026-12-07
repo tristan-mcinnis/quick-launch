@@ -202,7 +202,8 @@ extension QuickViewModel {
         let instruction = systemInstruction(
             for: provider,
             grounded: request.contextEvaluation?.grounded == true,
-            assistantInstruction: assistantSystem
+            assistantInstruction: assistantSystem,
+            extra: request.toolGroundingDirective
         )
         let share = AttachmentRequestComposer.share(
             characterLimit: attachmentBudget.characterLimit,
@@ -289,6 +290,7 @@ extension QuickViewModel {
             toolOverride: request.contextEvaluation?.gatedTools,
             textOnly: request.actionDefinition?.textOnly == true,
             grounded: request.contextEvaluation?.grounded == true,
+            groundingExtra: request.toolGroundingDirective,
             attachmentTrim: composed.trim,
             roundRecorder: roundRecorder
         ) else {

@@ -671,6 +671,106 @@ struct ChatToolsViewModelTests {
         await ask(bare, mock, "plan", deltas: [StreamDelta(text: "Ship.", finishReason: "stop")])
         #expect(!bare.resultActions.contains(.captureToMemory))
     }
+
+    // MARK: - Tool commands typed as slash lines
+
+    @Test func slashPlateRunsLocallyWithoutAModelRequest() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        vm.harnessScripts = FakeHarness()
+        vm.openQuickAI()
+        vm.input = "/plate"
+        await vm.submit()
+
+        #expect(await mock.sendCallCount == 0, "a read command runs on this Mac, not on the model")
+        #expect(vm.errorMessage == nil)
+        #expect(vm.input.isEmpty, "the composer is cleared like any other send")
+        let messages = vm.conversationMessages
+        #expect(messages.count == 2, "the command line and its answer are one turn")
+        #expect(messages.first?.role == .user)
+        #expect(messages.first?.content == "/plate")
+        let answer = try #require(messages.last)
+        #expect(answer.role == .assistant)
+        #expect(answer.toolRecords?.map(\.kind) == [.plate])
+        #expect(answer.toolRecords?.first?.summary.isEmpty == false, "the line says what was read")
+        #expect(!answer.content.isEmpty, "the tool's answer is the reply")
+        #expect(answer.toolRecords?.first?.worklist?.count == 1, "the plate's rows ride the line")
+    }
+
+    @Test func slashTodoGroundsAndSendsTheCleanAsk() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        await mock.setResponses([StreamDelta(text: "Ready to add.", finishReason: "stop")])
+        vm.openQuickAI()
+        vm.input = "/todo buy milk"
+        await vm.submit()
+
+        #expect(await mock.sendCallCount == 1, "a proposal is the model's call, so it is sent")
+        // The mock service is handed the messages directly, so the system
+        // prompt that carries `propose_todoist_task` is never built for it:
+        // what the model is asked is the clean line, checked here and on the
+        // saved turn. The directive itself is proved on the prepared request
+        // in `groundingDirectiveDoesNotLeakBetweenTurns`.
+        #expect(await mock.lastPrompt == "buy milk", "the command's name never reaches the model")
+        let lastUser = vm.conversationMessages.last(where: { $0.role == .user })
+        #expect(lastUser?.content == "buy milk")
+    }
+
+    @Test func aRefusedSubverbShowsAnErrorAndSendsNothing() async {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        vm.openQuickAI()
+        vm.input = "/calendar tomorrow"
+        await vm.submit()
+
+        #expect(vm.errorMessage != nil, "the refusal says what calendar takes")
+        #expect(await mock.sendCallCount == 0, "nothing malformed reaches the model")
+        #expect(vm.conversationMessages.isEmpty, "and nothing is appended")
+        #expect(vm.input == "/calendar tomorrow", "the line stays to be fixed")
+    }
+
+    @Test func theSlashPaletteListsTheToolCommands() {
+        let vm = make()
+        let tools = vm.slashCommandCatalog.filter { $0.kind == .chatTool }
+        #expect(tools.map(\.name) == [
+            "plate", "calendar", "slack", "mail", "float", "memory",
+            "todo", "event", "move", "cancel", "draft",
+        ])
+        #expect(tools.allSatisfy { $0.kindLabel == "Tool" }, "the section reads Tool")
+        #expect(tools.allSatisfy { $0.systemImage == "sparkles" })
+
+        vm.input = "/plate"
+        #expect(vm.slashToolNotice != nil)
+        vm.input = "/todo buy milk"
+        #expect(vm.slashToolNotice?.contains("Return") == true, "a proposal still needs Return")
+        vm.input = "plate"
+        #expect(vm.slashToolNotice == nil, "no slash, no command")
+    }
+
+    @Test func groundingDirectiveDoesNotLeakBetweenTurns() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        await mock.setResponses([StreamDelta(text: "Ready to add.", finishReason: "stop")])
+        vm.openQuickAI()
+        vm.input = "/todo buy milk"
+        await vm.submit()
+        #expect(await mock.lastPrompt == "buy milk")
+
+        // A plain follow-up in the same chat carries no directive. The mock
+        // service never sees a system prompt, so the observable is the
+        // request the turn builds: it is new every time, which is what keeps
+        // the earlier command's sentence off this question.
+        vm.input = "hello"
+        await vm.submit()
+        #expect(await mock.sendCallCount == 2)
+        #expect(await mock.lastPrompt == "hello")
+
+        vm.input = "and again"
+        let prepared = await vm.prepareRequest()
+        let next = try #require(prepared)
+        #expect(next.toolGroundingDirective == nil, "the /todo directive is not on this turn")
+        #expect(next.effectivePrompt == "and again")
+    }
 }
 
 /// Streams one tool line, then fails, as a provider that drops mid-answer.
