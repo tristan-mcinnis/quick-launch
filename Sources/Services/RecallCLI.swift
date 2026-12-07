@@ -7,8 +7,30 @@ typealias ProcessRunning = @Sendable (URL, [String], TimeInterval) async throws 
 
 extension ProcessRunner {
     /// The real runner: a direct argv launch, no shell.
+    ///
+    /// Children get `mergedEnvironment` so a script the user's own skills
+    /// run can find CLIs like `op` (1Password): an app started from the
+    /// Dock inherits launchd's short PATH, which has none of them.
     static let live: ProcessRunning = { executable, arguments, timeout in
-        try await run(executable: executable, arguments: arguments, timeout: timeout)
+        try await run(
+            executable: executable,
+            arguments: arguments,
+            environment: mergedEnvironment(),
+            timeout: timeout
+        )
+    }
+
+    /// The app's environment with the CLI directories `ExecutableResolver`
+    /// already searches prepended to PATH, so a child script finds `op`,
+    /// `node` and friends exactly where a login shell would.
+    static func mergedEnvironment(
+        _ base: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
+        var environment = base
+        let prefix = ExecutableResolver.searchDirectories().map(\.path).joined(separator: ":")
+        let path = base["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        environment["PATH"] = prefix + ":" + path
+        return environment
     }
 }
 
