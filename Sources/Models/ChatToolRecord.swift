@@ -46,6 +46,16 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
         case changeDone
         /// ⌘Z put a change back.
         case changeUndone
+        /// `read_slack`.
+        case slack
+        /// `propose_slack_draft`: a Slack draft waiting for the user's save.
+        case slackDraftProposal
+        /// The user pressed Draft to Slack. Drawn under the answer.
+        case slackDrafted
+        /// `read_mail`.
+        case mail
+        /// `read_float`.
+        case float
     }
 
     var kind: Kind
@@ -64,6 +74,9 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
     /// The event a `.eventCreateProposal` or `.eventCreated` line is about.
     /// Nil in a record saved before event creation existed.
     var event: EventCreateProposal?
+    /// The Slack draft a `.slackDraftProposal` or `.slackDrafted` line is
+    /// about. Nil in a record saved before Slack drafts existed.
+    var slackDraft: SlackDraftProposal?
     /// The plate's numbered rows on a `.plate` line, as they were shown:
     /// what "3" or "3 done" points at.
     var worklist: [PlateItem]?
@@ -76,7 +89,8 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
         proposal: TodoistProposal? = nil,
         change: ChangeProposal? = nil,
         event: EventCreateProposal? = nil,
-        worklist: [PlateItem]? = nil
+        worklist: [PlateItem]? = nil,
+        slackDraft: SlackDraftProposal? = nil
     ) {
         self.kind = kind
         self.summary = summary
@@ -86,6 +100,7 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
         self.change = change
         self.event = event
         self.worklist = worklist
+        self.slackDraft = slackDraft
     }
 
     var isFailure: Bool { failed == true }
@@ -111,6 +126,11 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
         case .changeProposal: "arrow.right.circle"
         case .changeDone: "checkmark.circle"
         case .changeUndone: "arrow.uturn.backward.circle"
+        case .slack: "bubble.left.and.bubble.right"
+        case .slackDraftProposal: "plus.bubble"
+        case .slackDrafted: "checkmark.bubble"
+        case .mail: "envelope"
+        case .float: "person.2"
         }
     }
 
@@ -118,7 +138,7 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
     /// answer, and a proposal waits on it, so those sit under it.
     var drawsAboveAnswer: Bool {
         switch kind {
-        case .capture, .todoistProposal, .todoistAdded, .eventCreateProposal, .eventCreated, .changeProposal, .changeDone, .changeUndone: false
+        case .capture, .todoistProposal, .todoistAdded, .eventCreateProposal, .eventCreated, .changeProposal, .changeDone, .changeUndone, .slackDraftProposal, .slackDrafted: false
         default: true
         }
     }
@@ -241,6 +261,9 @@ extension QuickSettings {
         case .web: modelWebSearchEnabled
         case .files: newChatFilesEnabled
         case .calendar: newChatCalendarEnabled
+        case .slack: newChatSlackEnabled
+        case .mail: newChatMailEnabled
+        case .float: newChatFloatEnabled
         }
     }
 
@@ -252,6 +275,9 @@ extension QuickSettings {
         case .web: modelWebSearchEnabled = on
         case .files: newChatFilesEnabled = on
         case .calendar: newChatCalendarEnabled = on
+        case .slack: newChatSlackEnabled = on
+        case .mail: newChatMailEnabled = on
+        case .float: newChatFloatEnabled = on
         }
     }
 }
@@ -266,6 +292,9 @@ extension ChatToolKind {
         case .web: "globe"
         case .files: "folder"
         case .calendar: "calendar"
+        case .slack: "bubble.left.and.bubble.right"
+        case .mail: "envelope"
+        case .float: "person.2"
         }
     }
 
@@ -278,6 +307,9 @@ extension ChatToolKind {
         case .web: "Search the web and read a link"
         case .files: "Open a project folder or its current document in Work"
         case .calendar: "Read the work calendar; propose an event or a move you confirm"
+        case .slack: "Read Slack; draft a message you save"
+        case .mail: "Read work Outlook mail"
+        case .float: "Read Float: people, projects, time off"
         }
     }
 }

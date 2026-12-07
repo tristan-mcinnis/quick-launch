@@ -13,6 +13,8 @@ Suites (each has a pass bar; the script exits 1 if one falls below it):
   clock      "when is my next meeting" skips a meeting that has ended
   calendar   a numbered calendar row command reaches propose_event_move
   focus      a bare row number ("2") is answered straight away, with no tool
+  comms      slack, mail and float asks reach their own tool, never show_plate
+             (these ten cases live in the routing suite's list)
 
 Key: DEEPSEEK_API_KEY, else the owner's own key helper when it is on this Mac.
 Prints one line per suite and one per failure.
@@ -52,6 +54,19 @@ ROUTING = [
     ("add 10:30am training to my calendar for tomorrow", {"propose_event_create", "read_calendar"}, {"propose_todoist_task", "search_web"}),
     ("block off 14:00 to 15:00 tomorrow for writing", {"propose_event_create", "read_calendar"}, {"propose_todoist_task", "search_web"}),
     ("schedule a gym block at 07:30 on friday", {"propose_event_create", "read_calendar"}, {"propose_todoist_task"}),
+    ("remove the chat test hold from my calendar tomorrow", {"propose_event_cancel", "read_calendar"}, {"search_web"}),
+    ("cancel my run club tomorrow", {"propose_event_cancel", "read_calendar"}, {"propose_todoist_task", "search_web"}),
+    ("delete the 10:30 training from my calendar", {"propose_event_cancel", "read_calendar"}, {"search_web"}),
+    ("any slack messages for me", {"read_slack"}, {"show_plate", "search_web"}),
+    ("what did #client say today", {"read_slack"}, {"show_plate", "search_web"}),
+    ("search slack for the q3 deck", {"read_slack"}, {"search_web"}),
+    ("draft a slack to Pat: sending the appendix now", {"propose_slack_draft", "read_slack"}, {"search_web"}),
+    ("draft a slack reply in the pricing thread", {"propose_slack_draft", "read_slack"}, {"search_web"}),
+    ("whats new in my work inbox", {"read_mail"}, {"show_plate", "search_web"}),
+    ("find the mail from Pat about the invoice", {"read_mail"}, {"search_web"}),
+    ("who is off on friday", {"read_float"}, {"read_calendar", "search_web"}),
+    ("what is Sam booked on this week", {"read_float"}, {"search_web"}),
+    ("am I booked on thursday", {"read_float", "read_calendar"}, {"search_web"}),
 ]
 
 PLATE = """### Do now

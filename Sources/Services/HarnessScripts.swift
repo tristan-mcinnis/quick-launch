@@ -68,6 +68,43 @@ struct EventAdded: Sendable, Equatable {
     var id: String
 }
 
+/// A Slack message the model proposed: a draft in the user's own Slack and
+/// nothing more. Slack keeps one draft per destination, so the user decides
+/// whether to save it; the proposal rides on the answer's tool record so a
+/// reopened chat still shows it.
+struct SlackDraftProposal: Codable, Sendable, Equatable, Hashable {
+    var id: UUID
+    /// "#channel" or "@person".
+    var to: String
+    var text: String
+    /// The parent message a reply sits under; nil is a new top-level message.
+    var threadTS: String?
+
+    init(id: UUID = UUID(), to: String, text: String, threadTS: String? = nil) {
+        self.id = id
+        self.to = to
+        self.text = text
+        self.threadTS = threadTS
+    }
+
+    /// "To #chan: the first line of the message"
+    var line: String {
+        let flat = text.split(separator: "\n").joined(separator: " ")
+        let shown = flat.count > 60 ? String(flat.prefix(60)) + "…" : flat
+        return "To \(to): \(shown)"
+    }
+
+    /// A channel, a DM, or a raw channel id, never a free-form word.
+    static func isValidTo(_ s: String) -> Bool {
+        s.wholeMatch(of: /[#@][A-Za-z0-9._-]{1,80}/) != nil
+    }
+
+    /// A Slack message timestamp, such as 1765000000.000100.
+    static func isValidThreadTS(_ s: String) -> Bool {
+        s.wholeMatch(of: /\d{10}\.\d{6}/) != nil
+    }
+}
+
 /// The skills-repo scripts the chat tools call: the plate, the work
 /// calendar, and the one Todoist write. A protocol seam so tests never run
 /// Python, read a calendar, or write a task.
@@ -88,6 +125,15 @@ protocol HarnessScripting: Sendable {
     func findTasks(_ words: String) async throws -> [TaskMatch]
     /// `calendar-ops.py search --json`: work-calendar events by words.
     func findEvents(_ words: String) async throws -> [EventMatch]
+    /// `slack-read.py <arguments>`: read-only verbs only.
+    func slack(_ arguments: [String]) async throws -> String
+    /// `email-ops.py <arguments>`: read-only subcommands only.
+    func mail(_ arguments: [String]) async throws -> String
+    /// `float-ops.py get <resource>`: an allowlisted read, nothing else.
+    func float(_ arguments: [String]) async throws -> String
+    /// `slack-post.py draft`: a native Slack draft, the user's own button
+    /// press, never the model's call. Never `--send`.
+    func draftSlack(_ proposal: SlackDraftProposal) async throws
     /// Makes one change: the user's Return (or ⌘Z for its inverse), never
     /// the model's call.
     func apply(_ change: ChangeProposal) async throws
@@ -117,13 +163,27 @@ struct HarnessScripts: HarnessScripting {
     static let todoistScript = "plate/scripts/openboard-add.py"
     static let calendarScript = "ic-calendar-ops/scripts/calendar-ops.py"
     static let changeScript = "plate/scripts/openboard-change.py"
+    static let slackReadScript = "ic-slack-ops/scripts/slack-read.py"
+    static let slackPostScript = "ic-slack-ops/scripts/slack-post.py"
+    static let mailScript = "ic-email-ops/scripts/email-ops.py"
+    static let floatScript = "ic-float/scripts/float-ops.py"
     /// The calendar subcommands that only read.
     static let calendarReads: Set<String> = ["agenda", "day", "free", "search"]
+    /// The Slack verbs that only read. Nothing that posts, edits, deletes,
+    /// reacts or schedules is reachable from here.
+    static let slackReads: Set<String> = ["unreads", "new", "history", "replies", "search"]
+    /// The work-mail verbs that only read. Never draft, send or file.
+    static let mailReads: Set<String> = ["inbox", "search", "show", "thread"]
+    /// The Float resources `get` may name.
+    static let floatResources: Set<String> = ["people", "projects", "tasks", "timeoffs", "status"]
 
     /// Plate fans out to Todoist, GitHub, Slack and Outlook; about 13 s here.
     static let plateTimeout: TimeInterval = 25
     static let calendarTimeout: TimeInterval = 15
     static let todoistTimeout: TimeInterval = 20
+    static let slackTimeout: TimeInterval = 20
+    static let mailTimeout: TimeInterval = 20
+    static let floatTimeout: TimeInterval = 15
     /// A write gets longer: Graph sometimes takes over 15 s, and a write that
     /// times out may still have landed (seen live on 2026-11-18).
     static let writeTimeout: TimeInterval = 40
@@ -144,7 +204,10 @@ struct HarnessScripts: HarnessScripting {
 
     /// Every script the plate, Todoist and calendar tools call. They live in
     /// the owner's own private skills repo, not in this one.
-    static let requiredScripts = [plateScript, todoistScript, changeScript, calendarScript]
+    static let requiredScripts = [
+        plateScript, todoistScript, changeScript, calendarScript,
+        slackReadScript, slackPostScript, mailScript, floatScript,
+    ]
 
     /// The harness when every script is on this Mac, else nil: on any
     /// other Mac the model is never offered a plate, Todoist or calendar
@@ -166,6 +229,42 @@ struct HarnessScripts: HarnessScripting {
             throw HarnessScriptError.failed("Only calendar reads are allowed here.")
         }
         return try await script(Self.calendarScript, arguments, timeout: Self.calendarTimeout)
+    }
+
+    func slack(_ arguments: [String]) async throws -> String {
+        guard let verb = arguments.first, Self.slackReads.contains(verb) else {
+            throw HarnessScriptError.failed("Only Slack reads are allowed here.")
+        }
+        return try await script(Self.slackReadScript, arguments, timeout: Self.slackTimeout)
+    }
+
+    func mail(_ arguments: [String]) async throws -> String {
+        guard let verb = arguments.first, Self.mailReads.contains(verb) else {
+            throw HarnessScriptError.failed("Only work-mail reads are allowed here.")
+        }
+        return try await script(Self.mailScript, arguments, timeout: Self.mailTimeout)
+    }
+
+    func float(_ arguments: [String]) async throws -> String {
+        guard arguments.first == "get", arguments.count >= 2, Self.floatResources.contains(arguments[1]) else {
+            throw HarnessScriptError.failed("Only Float reads are allowed here.")
+        }
+        return try await script(Self.floatScript, arguments, timeout: Self.floatTimeout)
+    }
+
+    func draftSlack(_ proposal: SlackDraftProposal) async throws {
+        var arguments = ["draft", "--to", proposal.to, "--text", proposal.text]
+        if let threadTS = proposal.threadTS { arguments += ["--thread-ts", threadTS] }
+        let output: String
+        do {
+            output = try await script(Self.slackPostScript, arguments, timeout: Self.writeTimeout)
+        } catch let error as ProcessRunnerError {
+            guard case .timedOut = error else { throw error }
+            throw HarnessScriptError.failed("Slack did not answer in time; check Slack for the draft before trying again.")
+        }
+        guard output.contains("DRAFTED") else {
+            throw HarnessScriptError.failed("The Slack draft was not saved.")
+        }
     }
 
     func addTodoist(_ proposal: TodoistProposal) async throws -> TodoistAdded {
@@ -236,7 +335,7 @@ struct HarnessScripts: HarnessScripting {
             try await write(change)
         } catch let error as ProcessRunnerError {
             guard case .timedOut = error else { throw error }
-            let place = change.kind == .moveEvent ? "Outlook" : "OpenBoard"
+            let place = change.kind == .moveEvent || change.kind == .cancelEvent ? "Outlook" : "OpenBoard"
             throw HarnessScriptError.failed("\(place) did not answer in time, so the change may have gone through. Check \(place) before trying again.")
         }
     }
@@ -263,6 +362,16 @@ struct HarnessScripts: HarnessScripting {
             let output = try await script(Self.calendarScript, ["move", change.targetID, "--start", change.to, "--json"], timeout: Self.writeTimeout)
             guard output.contains("moved:"), !output.contains("dry_run") else {
                 throw HarnessScriptError.failed("The event was not moved; one with attendees moves only in Outlook.")
+            }
+        case .cancelEvent:
+            // The ONLY place `--send` is ever passed, and only the user's
+            // Return reaches it: the model's call can propose a cancel but
+            // never run one. A solo event notifies nobody; the in-app press
+            // is the user's word for that exact event. There is no undo.
+            let output = try await script(Self.calendarScript, ["cancel", change.targetID, "--send", "--json"], timeout: Self.writeTimeout)
+            let object = (try? JSONSerialization.jsonObject(with: Data(output.utf8))) as? [String: Any] ?? [:]
+            guard object["dry_run"] as? Bool != true, object["calls"] != nil else {
+                throw HarnessScriptError.failed("The event was not cancelled; cancel it in Outlook.")
             }
         }
     }

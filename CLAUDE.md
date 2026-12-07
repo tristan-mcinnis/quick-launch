@@ -85,6 +85,32 @@ Add to Calendar under the answer (`EventCreateProposal`,
 notifies nobody and writes at once). A start in the past is refused.
 There is no ⌘Z undo for a created event: deleting stays in Outlook.
 
+**Event cancel, approved 2026-12-07** (Tristan: "option A"): the model may
+also propose cancelling one existing solo work-calendar event
+(`propose_event_cancel`). The app finds the event by its words and proposes
+only when exactly one matches; any event with attendees is refused, because
+cancelling one emails them. The user's Return runs
+`calendar-ops.py cancel <id> --send --json` for that exact event only
+(`HarnessScripts.write` `.cancelEvent`): the in-app press is the user's word
+for that exact event, and the model's call can never reach `--send`. This is
+the only `--send` in the app. A cancelled event is gone; `undoableChange`
+never offers it, so ⌘Z skips it.
+
+**Comms reads and the Slack draft, approved 2026-12-07** (Tristan: "all four
+above", built by deepseek-flash subagents, integrated by pi): the chat may also
+read Slack (`read_slack`: unreads, new, history, replies, search, through
+`slack-read.py`), read work mail (`read_mail`: inbox, search, show, thread,
+through `email-ops.py`; Outlook work mail only, never personal mail), and read
+Float (`read_float`: people, projects, tasks, timeoffs, status, through
+`float-ops.py get`). The one new write is a Slack draft
+(`propose_slack_draft`): the model proposes a message, and only the user's
+Return or Draft to Slack press saves it (`slack-post.py draft`,
+`SlackDraftProposal`, `QuickViewModel.addProposedSlackDraft`). It is a draft
+owned by Tristan with no attribution, and nothing here ever posts, sends, edits
+or deletes; posting still waits for his literal word. Each comms tool is a
+Settings switch (Slack, Work mail, Float, default on) and only offered when its
+script is on this Mac.
+
 AI Chat is the House's general chat. RTI keeps its own standalone chats
 because they are grounded in a meeting or a recording session (decided
 2026-09-26); a chat that is not about a meeting belongs here.
@@ -198,6 +224,12 @@ on a solo hold you made and remove. Event creation has the same opt-in live
 proof, `LiveCalendarCreateTests` (it writes a real private hold that you
 remove in Outlook afterwards):
 `QUICK_LAUNCH_LIVE_CALENDAR_CREATE="<subject>|<yyyy-MM-dd HH:mm>" swift test --filter LiveCalendarCreateTests`.
+Event cancel has the same opt-in live proof, `LiveCalendarCancelTests` (it
+DELETES the throwaway solo hold you made for it):
+`QUICK_LAUNCH_LIVE_CALENDAR_CANCEL="<throwaway hold subject>" swift test --filter LiveCalendarCancelTests`.
+The Slack draft has the same opt-in live proof, `LiveSlackDraftTests`:
+`QUICK_LAUNCH_LIVE_SLACK_DRAFT="#channel or @person" swift test --filter LiveSlackDraftTests`,
+which saves one draft for Tristan to clear in Slack.
 
 Run `make test` after source changes: the publish scrub
 (`scripts/scrub.sh`; client names live in the untracked `.scrub-private`),

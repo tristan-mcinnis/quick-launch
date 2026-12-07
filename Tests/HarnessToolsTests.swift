@@ -133,11 +133,11 @@ struct HarnessToolsTests {
         )
         #expect(all.toolNames == [
             "read_url", "open_work_item", "show_plate", "propose_todoist_task", "propose_task_change",
-            "read_calendar", "propose_event_move", "propose_event_create",
+            "read_calendar", "propose_event_move", "propose_event_create", "propose_event_cancel",
         ])
         let noOpener = ChatToolbox(enabled: [.files], workFiles: WorkItemResolver())
         #expect(noOpener.isEmpty, "a resolver with nothing to open with is not offered")
-        #expect(all.definitions.count == 8)
+        #expect(all.definitions.count == 9)
     }
 
     @Test func openWorkItemOpensTheFileAndListsItAsASource() async throws {
@@ -324,10 +324,10 @@ struct HarnessToolsTests {
         #expect(PublicURLCheck.isAllowed(try #require(URL(string: "http://8.8.8.8"))))
     }
 
-    /// A skills folder whose three scripts exist (empty).
+    /// A skills folder whose scripts all exist (empty).
     static func skillsStub() -> URL {
         let root = FileManager.default.temporaryDirectory.appending(path: "skills-\(UUID().uuidString)")
-        for path in [HarnessScripts.plateScript, HarnessScripts.todoistScript, HarnessScripts.calendarScript, HarnessScripts.changeScript] {
+        for path in HarnessScripts.requiredScripts {
             let url = root.appending(path: path)
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Data().write(to: url)
@@ -367,6 +367,44 @@ actor FakeHarness: HarnessScripting {
     }
     func setAddError(_ error: Error?) { addError = error }
     func setEventAddError(_ error: Error?) { eventAddError = error }
+
+    private(set) var slackCalls: [[String]] = []
+    private(set) var mailCalls: [[String]] = []
+    private(set) var floatCalls: [[String]] = []
+    private(set) var slackDrafts: [SlackDraftProposal] = []
+    var slackError: Error?
+    var mailError: Error?
+    var floatError: Error?
+    var draftSlackError: Error?
+    var slackText = "Slack read"
+    var mailText = "Mail read"
+    var floatText = "Float read"
+    func slack(_ arguments: [String]) async throws -> String {
+        slackCalls.append(arguments)
+        if let slackError { throw slackError }
+        return slackText
+    }
+    func mail(_ arguments: [String]) async throws -> String {
+        mailCalls.append(arguments)
+        if let mailError { throw mailError }
+        return mailText
+    }
+    func float(_ arguments: [String]) async throws -> String {
+        floatCalls.append(arguments)
+        if let floatError { throw floatError }
+        return floatText
+    }
+    func draftSlack(_ proposal: SlackDraftProposal) async throws {
+        if let draftSlackError { throw draftSlackError }
+        slackDrafts.append(proposal)
+    }
+    func setSlackError(_ error: Error?) { slackError = error }
+    func setMailError(_ error: Error?) { mailError = error }
+    func setFloatError(_ error: Error?) { floatError = error }
+    func setDraftSlackError(_ error: Error?) { draftSlackError = error }
+    func setSlackText(_ text: String) { slackText = text }
+    func setMailText(_ text: String) { mailText = text }
+    func setFloatText(_ text: String) { floatText = text }
 
     var tasks: [TaskMatch] = []
     var events: [EventMatch] = []

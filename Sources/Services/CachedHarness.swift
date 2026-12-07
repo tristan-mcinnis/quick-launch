@@ -54,8 +54,16 @@ actor CachedHarness: HarnessScripting {
     }
 
     func calendar(_ arguments: [String]) async throws -> String { try await inner.calendar(arguments) }
+    func slack(_ arguments: [String]) async throws -> String { try await inner.slack(arguments) }
+    func mail(_ arguments: [String]) async throws -> String { try await inner.mail(arguments) }
+    func float(_ arguments: [String]) async throws -> String { try await inner.float(arguments) }
     func findTasks(_ words: String) async throws -> [TaskMatch] { try await inner.findTasks(words) }
     func findEvents(_ words: String) async throws -> [EventMatch] { try await inner.findEvents(words) }
+
+    func draftSlack(_ proposal: SlackDraftProposal) async throws {
+        forget()
+        try await inner.draftSlack(proposal)
+    }
 
     func addTodoist(_ proposal: TodoistProposal) async throws -> TodoistAdded {
         forget()

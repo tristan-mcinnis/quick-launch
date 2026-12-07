@@ -47,6 +47,12 @@ struct ChatToolbox: Sendable {
     let plate: (any HarnessScripting)?
     /// `read_calendar`, with Calendar on.
     let calendar: (any HarnessScripting)?
+    /// `read_slack` and `propose_slack_draft`, with Slack on.
+    let slack: (any HarnessScripting)?
+    /// `read_mail`, with Work mail on.
+    let mail: (any HarnessScripting)?
+    /// `read_float`, with Float on.
+    let float: (any HarnessScripting)?
     /// The skill folders listed when the request was built: the only names
     /// `read_skill` accepts, and the enum its schema offers.
     let skillNames: [String]
@@ -75,6 +81,9 @@ struct ChatToolbox: Sendable {
         self.opener = filesOn ? opener : nil
         self.plate = enabled.contains(.tasks) ? harness : nil
         self.calendar = enabled.contains(.calendar) ? harness : nil
+        self.slack = enabled.contains(.slack) ? harness : nil
+        self.mail = enabled.contains(.mail) ? harness : nil
+        self.float = enabled.contains(.float) ? harness : nil
         let library = enabled.contains(.skills) ? skills : nil
         let names = library?.names() ?? []
         self.skills = names.isEmpty ? nil : library
@@ -95,6 +104,11 @@ struct ChatToolbox: Sendable {
         static let proposeTaskChange = "propose_task_change"
         static let proposeEventMove = "propose_event_move"
         static let proposeEventCreate = "propose_event_create"
+        static let proposeEventCancel = "propose_event_cancel"
+        static let readSlack = "read_slack"
+        static let proposeSlackDraft = "propose_slack_draft"
+        static let readMail = "read_mail"
+        static let readFloat = "read_float"
     }
 
     /// The names this toolbox answers.
@@ -106,7 +120,10 @@ struct ChatToolbox: Sendable {
         if pages != nil { names.insert(Name.readURL) }
         if workFiles != nil { names.insert(Name.openWorkItem) }
         if plate != nil { names.formUnion([Name.showPlate, Name.proposeTodoist, Name.proposeTaskChange]) }
-        if calendar != nil { names.formUnion([Name.readCalendar, Name.proposeEventMove, Name.proposeEventCreate]) }
+        if calendar != nil { names.formUnion([Name.readCalendar, Name.proposeEventMove, Name.proposeEventCreate, Name.proposeEventCancel]) }
+        if slack != nil { names.formUnion([Name.readSlack, Name.proposeSlackDraft]) }
+        if mail != nil { names.insert(Name.readMail) }
+        if float != nil { names.insert(Name.readFloat) }
         return names
     }
 
@@ -248,6 +265,69 @@ struct ChatToolbox: Sendable {
                 ],
                 required: ["subject", "start"]
             ))
+            tools.append(Self.function(
+                Name.proposeEventCancel,
+                description: "Propose cancelling (deleting) one of the user's own work-calendar events (one with no other attendees). It changes nothing: the app finds the event and the user confirms with Return. Call it when the user asks to remove, cancel, or delete an event from their calendar. An event with attendees cannot be cancelled here, because cancelling it emails them. A cancelled event is gone; there is no undo. Then say in one line what will change.",
+                properties: [
+                    "event": ["type": "string", "description": "Words from the event's title, such as \"Run club\"."],
+                    "on_date": ["type": "string", "description": "The event's current date, yyyy-MM-dd, when known."],
+                ],
+                required: ["event"]
+            ))
+        }
+        if slack != nil {
+            tools.append(Self.function(
+                Name.readSlack,
+                description: "Read the user's Slack: unreads (messages for them), new (recent), history (a channel, several, or a DM), replies (one thread), search (words, optionally in:#channel). Call it when the user asks what is on Slack, what someone said, or to search Slack. It cannot post.",
+                properties: [
+                    "mode": ["type": "string", "enum": ["unreads", "new", "history", "replies", "search"]],
+                    "channel": ["type": "string", "description": "For history and replies: one channel or DM, such as \"#team\" or \"@sam\", or several separated by commas."],
+                    "link": ["type": "string", "description": "For replies: a full slack.com message URL."],
+                    "thread_ts": ["type": "string", "description": "For replies: the parent message's ts, such as 1765000000.000100."],
+                    "since": ["type": "string", "description": "For new: how far back, such as \"90m\" or \"2d\". Default 90m."],
+                    "limit": ["type": "integer", "description": "How many messages, 1 to 50."],
+                    "query": ["type": "string", "description": "For search: the words to find, optionally with in:#channel."],
+                ],
+                required: ["mode"]
+            ))
+            tools.append(Self.function(
+                Name.proposeSlackDraft,
+                description: "Propose one Slack message the user can save as a draft in their own Slack. It does NOT write it: the user saves it with Return or the Draft to Slack button, and nothing is sent. Call it when the user asks to draft or write a Slack message to a channel or person. Never for posting.",
+                properties: [
+                    "to": ["type": "string", "description": "The destination: \"#channel\" or \"@person\"."],
+                    "text": ["type": "string", "description": "The message, in the user's own voice, as it should appear in Slack."],
+                    "thread_ts": ["type": "string", "description": "Reply in this thread instead of a new message: the parent's ts."],
+                ],
+                required: ["to", "text"]
+            ))
+        }
+        if mail != nil {
+            tools.append(Self.function(
+                Name.readMail,
+                description: "Read the user's work Outlook mail: inbox (recent or unread), search (words or a sender), show (one message), thread (a whole conversation). Call it when the user asks what is in their work inbox or to find work mail. Personal mail is never read here.",
+                properties: [
+                    "mode": ["type": "string", "enum": ["inbox", "search", "show", "thread"]],
+                    "limit": ["type": "integer", "description": "How many messages, 1 to 100."],
+                    "unread": ["type": "boolean", "description": "For inbox: only unread mail."],
+                    "folder": ["type": "string", "description": "For inbox: an exact folder path, such as \"Junk Email\". Default Inbox."],
+                    "query": ["type": "string", "description": "For search: words from the subject or body."],
+                    "from": ["type": "string", "description": "For search: a sender's name or address."],
+                    "days": ["type": "integer", "description": "For search: only mail from the last N days, 1 to 90."],
+                    "id": ["type": "string", "description": "For show and thread: the message id."],
+                ],
+                required: ["mode"]
+            ))
+        }
+        if float != nil {
+            tools.append(Self.function(
+                Name.readFloat,
+                description: "Read Float staffing: people, projects, tasks, timeoffs (who is off), status. Call it when the user asks who is free or off, what someone is booked on, or team allocations.",
+                properties: [
+                    "resource": ["type": "string", "enum": ["people", "projects", "tasks", "timeoffs", "status"]],
+                    "query": ["type": "string", "description": "Optional filter as KEY=VALUE, such as name=Sam."],
+                ],
+                required: ["resource"]
+            ))
         }
         return tools
     }
@@ -292,6 +372,11 @@ struct ChatToolbox: Sendable {
         case Name.proposeTaskChange where plate != nil: "Finding the task…"
         case Name.proposeEventMove where calendar != nil: "Finding the event…"
         case Name.proposeEventCreate where calendar != nil: "Drafting a calendar event…"
+        case Name.proposeEventCancel where calendar != nil: "Finding the event…"
+        case Name.readSlack where slack != nil: "Reading Slack…"
+        case Name.proposeSlackDraft where slack != nil: "Drafting a Slack message…"
+        case Name.readMail where mail != nil: "Reading work mail…"
+        case Name.readFloat where float != nil: "Reading Float…"
         default: nil
         }
     }
@@ -339,6 +424,21 @@ struct ChatToolbox: Sendable {
         case Name.proposeEventCreate:
             guard calendar != nil else { return nil }
             return proposeEventCreate(arguments)
+        case Name.proposeEventCancel:
+            guard let calendar else { return nil }
+            return await proposeEventCancel(calendar, arguments: arguments)
+        case Name.readSlack:
+            guard let slack else { return nil }
+            return await readSlack(slack, arguments: arguments)
+        case Name.proposeSlackDraft:
+            guard slack != nil else { return nil }
+            return proposeSlackDraft(arguments)
+        case Name.readMail:
+            guard let mail else { return nil }
+            return await readMail(mail, arguments: arguments)
+        case Name.readFloat:
+            guard let float else { return nil }
+            return await readFloat(float, arguments: arguments)
         default:
             return nil
         }
@@ -356,8 +456,12 @@ struct ChatToolbox: Sendable {
         case Name.showPlate: .plate
         case Name.readCalendar: .calendar
         case Name.proposeTodoist: .todoistProposal
-        case Name.proposeTaskChange, Name.proposeEventMove: .changeProposal
+        case Name.proposeTaskChange, Name.proposeEventMove, Name.proposeEventCancel: .changeProposal
         case Name.proposeEventCreate: .eventCreateProposal
+        case Name.readSlack: .slack
+        case Name.proposeSlackDraft: .slackDraftProposal
+        case Name.readMail: .mail
+        case Name.readFloat: .float
         default: .web
         }
         return ChatToolOutcome(
@@ -382,6 +486,11 @@ struct ChatToolbox: Sendable {
         case Name.proposeTaskChange: "Task change"
         case Name.proposeEventMove: "Event move"
         case Name.proposeEventCreate: "Calendar add"
+        case Name.proposeEventCancel: "Event cancel"
+        case Name.readSlack: "Slack"
+        case Name.proposeSlackDraft: "Slack draft"
+        case Name.readMail: "Work mail"
+        case Name.readFloat: "Float"
         default: "Web search"
         }
     }

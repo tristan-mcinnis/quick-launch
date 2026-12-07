@@ -2,6 +2,24 @@
 
 ## Unreleased — 2026-11-18
 
+- **Slack, work mail and Float in chat.** Say "any slack messages for me",
+  "draft a slack to Pat: …", "what's new in my work inbox" or "who is off on
+  friday". Slack reads (unreads, channels, threads, search), work-mail reads
+  (inbox, search, one message) and Float reads (people, projects, time off)
+  come back as answers. "Draft a slack to …" proposes a message that Return
+  or Draft to Slack saves as a draft in Slack, owned by you; nothing here ever
+  posts or sends.
+- **Slack, work mail and Float in chat.** Say "any slack messages for me",
+  "draft a slack to Pat: …", "what's new in my work inbox" or "who is off on
+  friday". Slack reads (unreads, channels, threads, search), work-mail reads
+  (inbox, search, one message) and Float reads (people, projects, time off)
+  come back as answers. "Draft a slack to …" proposes a message that Return
+  or Draft to Slack saves as a draft in Slack, owned by you; nothing here
+  ever posts or sends.
+- **Cancel an event from chat.** "Remove the chat test hold tomorrow"
+  proposes cancelling one solo event (attendees are refused, since that
+  emails them); Return cancels that exact event. No undo: a cancelled event
+  is gone.
 - **Add to Calendar.** Say "add 10:30am training to my calendar for
   tomorrow"; the answer proposes a private hold on the work calendar
   (no attendees, nobody notified), and Return or Add to Calendar adds it.

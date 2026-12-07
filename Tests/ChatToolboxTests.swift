@@ -294,14 +294,60 @@ struct ChatToolboxTests {
         #expect(toolbox.status(for: "read_skill", arguments: #"{"name":"costing"}"#) == "Reading the costing skill…")
     }
 
+    // MARK: - Slack, work mail and Float
+
+    @Test func theCommsToolsAreOfferedPerSwitch() async throws {
+        let harness = FakeHarness()
+        let all = ChatToolbox(enabled: [.slack, .mail, .float], harness: harness)
+        #expect(all.toolNames == ["read_slack", "propose_slack_draft", "read_mail", "read_float"])
+        #expect(Self.names(all.definitions) == ["read_slack", "propose_slack_draft", "read_mail", "read_float"])
+        #expect(all.status(for: "read_slack", arguments: "{}") == "Reading Slack…")
+        #expect(all.status(for: "propose_slack_draft", arguments: "{}") == "Drafting a Slack message…")
+        #expect(all.status(for: "read_mail", arguments: "{}") == "Reading work mail…")
+        #expect(all.status(for: "read_float", arguments: "{}") == "Reading Float…")
+
+        let slackOnly = ChatToolbox(enabled: [.slack], harness: harness)
+        #expect(slackOnly.toolNames == ["read_slack", "propose_slack_draft"])
+        #expect(ChatToolbox(enabled: [.mail], harness: harness).toolNames == ["read_mail"])
+        #expect(ChatToolbox(enabled: [.float], harness: harness).toolNames == ["read_float"])
+
+        // On, but no harness on this Mac: not offered, not even named.
+        let noHarness = ChatToolbox(enabled: [.slack, .mail, .float])
+        #expect(noHarness.isEmpty)
+        #expect(noHarness.status(for: "read_slack", arguments: "{}") == nil)
+        #expect(await noHarness.run("read_slack", arguments: "{}") == nil)
+    }
+
+    @Test func proposingASlackDraftChecksEachFieldAndWritesNothing() async throws {
+        // The full behaviour, on the fake harness, is in CommsToolsTests; here
+        // the toolbox alone: the line, the record and the refusal.
+        let harness = FakeHarness()
+        let toolbox = ChatToolbox(enabled: [.slack], harness: harness)
+        let good = try #require(await toolbox.run(
+            "propose_slack_draft",
+            arguments: ##"{"to":"#team","text":"hello"}"##
+        ))
+        #expect(good.status == .succeeded)
+        #expect(good.record.kind == .slackDraftProposal)
+        #expect(good.record.slackDraft?.line == "To #team: hello")
+        #expect(await harness.slackDrafts.isEmpty, "the model cannot draft")
+        let bad = try #require(await toolbox.run(
+            "propose_slack_draft",
+            arguments: ##"{"to":"team","text":"hello"}"##
+        ))
+        #expect(bad.status == .refused)
+    }
+
     // MARK: - propose_event_create
 
     @Test func theCalendarToolsIncludeEventCreation() throws {
         let toolbox = ChatToolbox(enabled: [.calendar], harness: FakeHarness())
-        #expect(toolbox.toolNames == ["read_calendar", "propose_event_move", "propose_event_create"])
+        #expect(toolbox.toolNames == ["read_calendar", "propose_event_move", "propose_event_create", "propose_event_cancel"])
         let names = Self.names(toolbox.definitions)
         #expect(names.contains("propose_event_create"))
+        #expect(names.contains("propose_event_cancel"))
         #expect(toolbox.status(for: "propose_event_create", arguments: "{}") == "Drafting a calendar event…")
+        #expect(toolbox.status(for: "propose_event_cancel", arguments: "{}") == "Finding the event…")
         // No calendar backend (another Mac): the tool is not even named.
         #expect(!ChatToolbox(enabled: [.calendar]).toolNames.contains("propose_event_create"))
     }

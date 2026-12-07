@@ -145,11 +145,11 @@ struct ChatToolsViewModelTests {
 
     // MARK: - The chat's tools
 
-    @Test func defaultsAreMemoryTasksAndSkillsWithWebPerTheSetting() {
+    @Test func defaultsAreEveryToolWithWebPerTheSetting() {
         let on = make { $0.modelWebSearchEnabled = true }
-        #expect(on.chatTools == [.memory, .tasks, .skills, .web, .files, .calendar])
+        #expect(on.chatTools == [.memory, .tasks, .skills, .web, .files, .calendar, .slack, .mail, .float])
         let off = make { $0.modelWebSearchEnabled = false }
-        #expect(off.chatTools == [.memory, .tasks, .skills, .files, .calendar])
+        #expect(off.chatTools == [.memory, .tasks, .skills, .files, .calendar, .slack, .mail, .float])
     }
 
     @Test func toolsChosenBeforeTheFirstQuestionGoToTheChatItStarts() async {
@@ -159,15 +159,15 @@ struct ChatToolsViewModelTests {
         vm.toggleChatTool(.skills)
         vm.toggleChatTool(.web)
         #expect(vm.currentConversation == nil)
-        #expect(vm.chatTools == [.memory, .tasks, .files, .calendar])
+        #expect(vm.chatTools == [.memory, .tasks, .files, .calendar, .slack, .mail, .float])
 
         await ask(vm, mock, "hello", deltas: [StreamDelta(text: "Hi.", finishReason: "stop")])
-        #expect(vm.currentConversation?.enabledTools == [.memory, .tasks, .files, .calendar])
+        #expect(vm.currentConversation?.enabledTools == [.memory, .tasks, .files, .calendar, .slack, .mail, .float])
         #expect(vm.pendingChatTools == nil)
 
         // A new chat starts on the defaults again.
         vm.startNewConversation()
-        #expect(vm.chatTools == [.memory, .tasks, .skills, .web, .files, .calendar])
+        #expect(vm.chatTools == [.memory, .tasks, .skills, .web, .files, .calendar, .slack, .mail, .float])
     }
 
     @Test func toolsChosenOnTheOpenChatCarryIntoTheChatTheNextQuestionStarts() async throws {
@@ -254,7 +254,7 @@ struct ChatToolsViewModelTests {
         #expect(vm.performShortcut(characters: "k", keyCode: 40, modifiers: [.command, .option]))
         #expect(vm.isActionPalettePresented)
         #expect(vm.actionPaletteSubmenu == .tools)
-        #expect(vm.resultActionDetail(.tools) == "Memory, Tasks, Skills, Web search, Work files, Calendar on")
+        #expect(vm.resultActionDetail(.tools) == "Memory, Tasks, Skills, Web search, Work files, Calendar, Slack, Work mail, Float on")
     }
 
     @Test func answerActionKeysStayUniqueAndOffThePanelsOwnKeys() {
@@ -551,6 +551,102 @@ struct ChatToolsViewModelTests {
         await vm.addProposedEvent(proposal, answerID: answer.id)
         #expect(vm.errorMessage?.contains("401") == true)
         #expect(!vm.isEventProposalAdded(proposal, in: try #require(vm.conversationMessages.last)))
+    }
+
+    // MARK: - Event cancel has no undo
+
+    @Test func aCancelledEventIsNeverOfferedForUndo() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        let harness = FakeHarness()
+        vm.harnessScripts = harness
+        let change = ChangeProposal(kind: .cancelEvent, targetID: "e1", title: "Chat test hold", from: "2026-12-08 09:00")
+        await ask(vm, mock, "remove the chat test hold", deltas: [
+            StreamDelta(text: nil, finishReason: nil, toolRecord: ChatToolRecord(
+                kind: .changeProposal, summary: "Cancel Event: \(change.line)", change: change
+            )),
+            StreamDelta(text: "Ready to cancel.", finishReason: "stop"),
+        ])
+        let answer = try #require(vm.conversationMessages.last)
+        await vm.applyProposedChange(change, answerID: answer.id)
+        #expect(await harness.applied == [change])
+        #expect(vm.undoableChange == nil, "a cancelled event has no way back, so ⌘Z is not offered")
+        #expect(vm.pendingAction == nil)
+    }
+
+    // MARK: - Draft to Slack
+
+    @Test func returnDraftsAProposedSlackMessageThenGoesBackToPaste() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        let harness = FakeHarness()
+        vm.harnessScripts = harness
+        await ask(vm, mock, "draft Sam a note about Friday", deltas: [StreamDelta(text: "A draft for Sam.", finishReason: "stop")])
+        let paste = vm.quickAIComposerAction.label
+        let proposal = SlackDraftProposal(to: "@sam", text: "Friday still works?")
+        let index = try #require(vm.currentConversation?.messages.indices.last)
+        vm.currentConversation?.messages[index].toolRecords = [
+            ChatToolRecord(kind: .slackDraftProposal, summary: proposal.line, slackDraft: proposal),
+        ]
+
+        #expect(vm.quickAIComposerAction.label == "Draft to Slack")
+        vm.input = ""
+        await vm.runPrimaryAnswerAction(skippingProposal: true)
+        #expect(await harness.slackDrafts.isEmpty, "⌘↩ is the answer's own action, never the draft")
+        await vm.submitTypedText()
+        #expect(await harness.slackDrafts == [proposal], "Return drafts it")
+        #expect(vm.composerConfirmation == "Drafted to Slack")
+        #expect(vm.pendingAction == nil)
+        #expect(vm.quickAIComposerAction.label == paste, "Return goes back to the answer action")
+    }
+
+    @Test func addToSlackDraftRunsOnlyOnThePressAndOnce() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        let harness = FakeHarness()
+        vm.harnessScripts = harness
+        let proposal = SlackDraftProposal(to: "#team", text: "Standup moves to 10:30")
+        await ask(vm, mock, "draft a note to team", deltas: [
+            StreamDelta(text: nil, finishReason: nil, toolRecord: ChatToolRecord(
+                kind: .slackDraftProposal, summary: "Draft to Slack: \(proposal.line)", slackDraft: proposal
+            )),
+            StreamDelta(text: "Ready: the standup note to #team.", finishReason: "stop"),
+        ])
+        #expect(await harness.slackDrafts.isEmpty, "nothing is drafted before the press")
+        let answer = try #require(vm.conversationMessages.last)
+        #expect(!vm.isSlackDraftDrafted(proposal, in: answer))
+
+        await vm.addProposedSlackDraft(proposal, answerID: answer.id)
+        #expect(await harness.slackDrafts == [proposal])
+        #expect(vm.composerConfirmation == "Drafted to Slack")
+        let after = try #require(vm.conversationMessages.last)
+        #expect(vm.isSlackDraftDrafted(proposal, in: after))
+        let saved = try #require(vm.history.first { $0.id == vm.currentConversation?.id })
+        #expect(saved.messages.last?.tools.map(\.kind) == [.slackDraftProposal, .slackDrafted])
+
+        // A second press drafts nothing more.
+        await vm.addProposedSlackDraft(proposal, answerID: answer.id)
+        #expect(await harness.slackDrafts.count == 1)
+    }
+
+    @Test func aFailedSlackDraftSaysSoAndLeavesTheButton() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        let harness = FakeHarness()
+        await harness.setDraftSlackError(HarnessScriptError.failed("Slack answered 401"))
+        vm.harnessScripts = harness
+        let proposal = SlackDraftProposal(to: "#team", text: "hello")
+        await ask(vm, mock, "draft a note to team", deltas: [
+            StreamDelta(text: nil, finishReason: nil, toolRecord: ChatToolRecord(
+                kind: .slackDraftProposal, summary: "Draft to Slack: \(proposal.line)", slackDraft: proposal
+            )),
+            StreamDelta(text: "Ready.", finishReason: "stop"),
+        ])
+        let answer = try #require(vm.conversationMessages.last)
+        await vm.addProposedSlackDraft(proposal, answerID: answer.id)
+        #expect(vm.errorMessage?.contains("401") == true)
+        #expect(!vm.isSlackDraftDrafted(proposal, in: try #require(vm.conversationMessages.last)))
+        #expect(vm.pendingActionLabel == "Draft to Slack", "the button stays")
     }
 
     @Test func aFailedCaptureSaysSoAndLeavesNoLine() async {

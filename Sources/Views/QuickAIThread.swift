@@ -573,6 +573,10 @@ struct QuickAIThread: View {
                     if !viewModel.isEventProposalAdded(proposal, in: message) {
                         eventCreateProposalRow(proposal, answerID: message.id)
                     }
+                } else if record.kind == .slackDraftProposal, let proposal = record.slackDraft {
+                    if !viewModel.isSlackDraftDrafted(proposal, in: message) {
+                        slackDraftProposalRow(proposal, answerID: message.id)
+                    }
                 } else {
                     toolLine(record.summary, symbol: record.systemImage)
                 }
@@ -630,6 +634,32 @@ struct QuickAIThread: View {
         .frame(maxWidth: House.Layout.quickAIAnswerMaxWidth, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Proposed calendar event: \(proposal.line)")
+    }
+
+    /// A Slack message the model proposed: the message line and the one
+    /// button that saves it as a draft (Return does the same). Gone once the
+    /// Drafted line is under the answer. Nothing here sends.
+    private func slackDraftProposalRow(_ proposal: SlackDraftProposal, answerID: UUID) -> some View {
+        let adding = viewModel.slackDraftAddsInFlight.contains(proposal.id)
+        return HStack(spacing: House.Spacing.xs) {
+            Image(systemName: "plus.bubble")
+                .font(AQDesign.TypeToken.metadata)
+                .foregroundStyle(AQDesign.ColorToken.textTertiary)
+                .frame(width: House.Control.keyCap)
+            Text(proposal.line)
+                .font(AQDesign.TypeToken.metadata)
+                .foregroundStyle(AQDesign.ColorToken.textSecondary)
+                .lineLimit(2)
+            Button(adding ? "Drafting…" : "Draft to Slack") {
+                Task { await viewModel.addProposedSlackDraft(proposal, answerID: answerID) }
+            }
+            .controlSize(.small)
+            .disabled(adding || viewModel.harnessScripts == nil)
+            .help("Saves this message as a draft in Slack; nothing is sent")
+        }
+        .frame(maxWidth: House.Layout.quickAIAnswerMaxWidth, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Proposed Slack draft: \(proposal.line)")
     }
 
     /// A change the model proposed: what changes and the one button that

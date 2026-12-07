@@ -89,6 +89,10 @@ extension ChatToolRecord {
         case .calendar: "calendar"
         case .todoistProposal, .todoistAdded: "OpenBoard"
         case .eventCreateProposal, .eventCreated: "a calendar event"
+        case .slack: "Slack"
+        case .slackDraftProposal, .slackDrafted: "a Slack draft"
+        case .mail: "work mail"
+        case .float: "Float"
         case .changeProposal, .changeDone, .changeUndone: "a change"
         }
     }

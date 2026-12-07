@@ -127,6 +127,58 @@ extension ChatToolbox {
         )
     }
 
+    /// Cancelling an event the user named. The same lookup as a move: words
+    /// only, exactly one upcoming solo event, never one with attendees
+    /// (cancelling one emails them). Nothing is deleted here; the user's
+    /// Return is the only path that deletes, and it is final.
+    func proposeEventCancel(_ harness: any HarnessScripting, arguments: String, today: String = ChatToolbox.calendarToday()) async -> ChatToolOutcome {
+        let words = (Self.stringArgument("event", in: arguments) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let onDate = Self.stringArgument("on_date", in: arguments) ?? ""
+        func refuse(_ content: String, _ summary: String) -> ChatToolOutcome {
+            ChatToolOutcome(content: content, record: ChatToolRecord(kind: .changeProposal, summary: summary), status: .refused)
+        }
+        guard !words.isEmpty else { return refuse("propose_event_cancel needs event: words from its title.", "Event cancel: no event named") }
+        let events: [EventMatch]
+        do {
+            events = try await harness.findEvents(words)
+        } catch is CancellationError {
+            return Self.outOfTime(Name.proposeEventCancel)
+        } catch {
+            return ChatToolOutcome(
+                content: "Finding the event failed: \(error.localizedDescription). Say so; change nothing.",
+                record: ChatToolRecord(kind: .changeProposal, summary: "Event search failed", failed: true),
+                status: .failed
+            )
+        }
+        var candidates = events.filter { !$0.isAllDay && String($0.start.prefix(10)) >= today }
+        if onDate.wholeMatch(of: /\d{4}-\d{2}-\d{2}/) != nil {
+            candidates = candidates.filter { $0.start.hasPrefix(onDate) }
+        }
+        guard candidates.count == 1, let event = candidates[safe: 0] else {
+            if candidates.isEmpty {
+                return refuse("No upcoming event on the work calendar matches \(words). Tell the user.", "Event cancel: no event matches")
+            }
+            let list = candidates.map { "- \($0.subject), \($0.start)" }.joined(separator: "\n")
+            return ChatToolOutcome(
+                content: "Several events match; nothing is proposed. Ask the user which one, by number:\n\(list)",
+                record: ChatToolRecord(kind: .changeProposal, summary: "Event cancel: \(candidates.count) events match"),
+                status: .succeeded
+            )
+        }
+        guard event.attendees == 0 else {
+            return refuse(
+                "\"\(event.subject)\" has \(event.attendees) attendee(s); cancelling it would email them, so it is cancelled in Outlook, not here. Tell the user.",
+                "Event cancel: \(event.subject) has attendees"
+            )
+        }
+        let change = ChangeProposal(kind: .cancelEvent, targetID: event.id, title: event.subject, from: event.start)
+        return ChatToolOutcome(
+            content: "Proposed, not cancelled: \(change.line). The user confirms with Return. Say in one line what will change; do not say it was cancelled.",
+            record: ChatToolRecord(kind: .changeProposal, summary: "\(change.actionLabel): \(change.line)", change: change),
+            status: .succeeded
+        )
+    }
+
     /// A new solo event. There is nothing to look up: the model names the
     /// subject, start and length, the toolbox checks each one, and only a
     /// valid proposal reaches the user. The start must not be in the past.

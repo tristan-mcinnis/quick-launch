@@ -329,6 +329,9 @@ struct QuickSettings: Codable, Sendable {
     var newChatSkillsEnabled: Bool = true
     var newChatFilesEnabled: Bool = true
     var newChatCalendarEnabled: Bool = true
+    var newChatSlackEnabled: Bool = true
+    var newChatMailEnabled: Bool = true
+    var newChatFloatEnabled: Bool = true
     /// The size the user dragged the Quick AI surface to. The standard
     /// 750 × 475 until the first drag; never smaller than that. Root search
     /// is not user-sized and has no stored size.
@@ -555,6 +558,9 @@ struct QuickSettings: Codable, Sendable {
         newChatSkillsEnabled = try c.decodeIfPresent(Bool.self, forKey: .newChatSkillsEnabled) ?? true
         newChatFilesEnabled = try c.decodeIfPresent(Bool.self, forKey: .newChatFilesEnabled) ?? true
         newChatCalendarEnabled = try c.decodeIfPresent(Bool.self, forKey: .newChatCalendarEnabled) ?? true
+        newChatSlackEnabled = try c.decodeIfPresent(Bool.self, forKey: .newChatSlackEnabled) ?? true
+        newChatMailEnabled = try c.decodeIfPresent(Bool.self, forKey: .newChatMailEnabled) ?? true
+        newChatFloatEnabled = try c.decodeIfPresent(Bool.self, forKey: .newChatFloatEnabled) ?? true
         // A blob from before the surface was resizable has no size: the
         // standard one. A malformed size is dropped on its own rather than
         // failing the whole decode, which would reset every other setting.

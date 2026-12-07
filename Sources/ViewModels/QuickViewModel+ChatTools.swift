@@ -46,6 +46,9 @@ extension QuickViewModel {
         case .web: webSearchService != nil || pageReader != nil
         case .files: workItemResolver != nil && fileOpener != nil
         case .calendar: harnessScripts != nil
+        case .slack: harnessScripts != nil
+        case .mail: harnessScripts != nil
+        case .float: harnessScripts != nil
         }
     }
 
@@ -365,12 +368,49 @@ extension QuickViewModel {
         requestInputFocus()
     }
 
+    // MARK: - Draft to Slack
+
+    /// Whether this answer already holds the Drafted line for `proposal`.
+    func isSlackDraftDrafted(_ proposal: SlackDraftProposal, in message: QuickMessage) -> Bool {
+        message.tools.contains { $0.kind == .slackDrafted && $0.slackDraft?.id == proposal.id }
+    }
+
+    /// The user's press on Draft to Slack under an answer, or Return while
+    /// the draft is pending: the only paths that write a draft. The model
+    /// can only propose one, and nothing here sends.
+    func addProposedSlackDraft(_ proposal: SlackDraftProposal, answerID: UUID) async {
+        guard let harnessScripts, !slackDraftAddsInFlight.contains(proposal.id),
+              let message = currentConversation?.messages.first(where: { $0.id == answerID }),
+              !isSlackDraftDrafted(proposal, in: message)
+        else { return }
+        slackDraftAddsInFlight.insert(proposal.id)
+        defer { slackDraftAddsInFlight.remove(proposal.id) }
+        do {
+            try await harnessScripts.draftSlack(proposal)
+        } catch {
+            errorMessage = "Draft to Slack failed: \(error.localizedDescription)"
+            requestInputFocus()
+            return
+        }
+        errorMessage = nil
+        // The chat may have changed during the wait; find the answer again.
+        if let index = currentConversation?.messages.firstIndex(where: { $0.id == answerID }) {
+            var records = currentConversation?.messages[index].tools ?? []
+            records.append(ChatToolRecord(kind: .slackDrafted, summary: "Drafted to Slack: \(proposal.line)", slackDraft: proposal))
+            currentConversation?.messages[index].toolRecords = records
+            persistCurrentConversation()
+        }
+        confirmInComposer("Drafted to Slack")
+        requestInputFocus()
+    }
+
     // MARK: - Changes: reschedule, done, move, undo
 
     /// What Return confirms on the newest answer, if anything waits.
     enum PendingAction {
         case add(TodoistProposal, answerID: UUID)
         case addEvent(EventCreateProposal, answerID: UUID)
+        case addSlackDraft(SlackDraftProposal, answerID: UUID)
         case change(ChangeProposal, answerID: UUID)
     }
 
@@ -389,6 +429,10 @@ extension QuickViewModel {
                !isEventProposalAdded(proposal, in: answer) {
                 return .addEvent(proposal, answerID: answer.id)
             }
+            if record.kind == .slackDraftProposal, let proposal = record.slackDraft,
+               !isSlackDraftDrafted(proposal, in: answer) {
+                return .addSlackDraft(proposal, answerID: answer.id)
+            }
             if record.kind == .changeProposal, let change = record.change, !isChangeDone(change, in: answer) {
                 return .change(change, answerID: answer.id)
             }
@@ -403,6 +447,8 @@ extension QuickViewModel {
             todoistAddsInFlight.contains(proposal.id) ? "Adding…" : "Add to OpenBoard"
         case .addEvent(let proposal, _):
             eventAddsInFlight.contains(proposal.id) ? "Adding…" : "Add to Calendar"
+        case .addSlackDraft(let proposal, _):
+            slackDraftAddsInFlight.contains(proposal.id) ? "Drafting…" : "Draft to Slack"
         case .change(let change, _):
             changesInFlight.contains(change.id) ? "Working…" : change.actionLabel
         case nil: nil
@@ -414,6 +460,7 @@ extension QuickViewModel {
         switch pendingAction {
         case .add(let proposal, let answerID): await addProposedTodoist(proposal, answerID: answerID)
         case .addEvent(let proposal, let answerID): await addProposedEvent(proposal, answerID: answerID)
+        case .addSlackDraft(let proposal, let answerID): await addProposedSlackDraft(proposal, answerID: answerID)
         case .change(let change, let answerID): await applyProposedChange(change, answerID: answerID)
         case nil: break
         }
@@ -444,13 +491,18 @@ extension QuickViewModel {
         requestInputFocus()
     }
 
-    /// The newest change on the newest answer that is not undone yet.
+    /// The newest change on the newest answer that is not undone yet. A
+    /// cancelled event is never offered: there is no way back, so ⌘Z skips it.
     var undoableChange: (change: ChangeProposal, answerID: UUID)? {
         guard harnessScripts != nil,
               let answer = currentConversation?.messages.last, answer.role == .assistant
         else { return nil }
         let undone = Set(answer.tools.filter { $0.kind == .changeUndone }.compactMap { $0.change?.id })
-        guard let done = answer.tools.last(where: { $0.kind == .changeDone && !undone.contains($0.change?.id ?? UUID()) }),
+        guard let done = answer.tools.last(where: {
+            $0.kind == .changeDone
+                && $0.change?.kind != .cancelEvent
+                && !undone.contains($0.change?.id ?? UUID())
+        }),
               let change = done.change
         else { return nil }
         return (change, answer.id)

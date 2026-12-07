@@ -16,6 +16,12 @@ enum ChatToolKind: String, Codable, Sendable, CaseIterable, Hashable, Identifiab
     case files
     /// `read_calendar`, over the work calendar.
     case calendar
+    /// `read_slack` and `propose_slack_draft`.
+    case slack
+    /// `read_mail`, over the work Outlook mailbox.
+    case mail
+    /// `read_float`, over Float staffing.
+    case float
 
     var id: String { rawValue }
 
@@ -27,6 +33,9 @@ enum ChatToolKind: String, Codable, Sendable, CaseIterable, Hashable, Identifiab
         case .web: "Web search"
         case .files: "Work files"
         case .calendar: "Calendar"
+        case .slack: "Slack"
+        case .mail: "Work mail"
+        case .float: "Float"
         }
     }
 }

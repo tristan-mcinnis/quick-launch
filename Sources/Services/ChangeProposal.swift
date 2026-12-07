@@ -13,6 +13,9 @@ struct ChangeProposal: Codable, Sendable, Equatable, Hashable {
         /// The undo of `complete`.
         case reopen
         case moveEvent
+        /// `propose_event_cancel`: a solo event, deleted by the user's
+        /// Return. No inverse: a cancelled event is gone.
+        case cancelEvent
     }
 
     var id: UUID
@@ -41,6 +44,7 @@ struct ChangeProposal: Codable, Sendable, Equatable, Hashable {
         switch kind {
         case .reschedule, .moveEvent:
             "\(title) · \(Self.shown(from)) → \(Self.shown(to))"
+        case .cancelEvent: "\(title) · \(Self.shown(from))"
         case .complete: "Done: \(title)"
         case .reopen: "Reopen: \(title)"
         }
@@ -53,6 +57,7 @@ struct ChangeProposal: Codable, Sendable, Equatable, Hashable {
         case .complete: "Mark Done"
         case .reopen: "Reopen"
         case .moveEvent: "Move Event"
+        case .cancelEvent: "Cancel Event"
         }
     }
 
@@ -63,6 +68,7 @@ struct ChangeProposal: Codable, Sendable, Equatable, Hashable {
         case .complete: "Done: \(title)"
         case .reopen: "Reopened: \(title)"
         case .moveEvent: "Moved: \(title) to \(Self.shown(to))"
+        case .cancelEvent: "Cancelled: \(title)"
         }
     }
 
@@ -73,6 +79,8 @@ struct ChangeProposal: Codable, Sendable, Equatable, Hashable {
         case .complete: ChangeProposal(kind: .reopen, targetID: targetID, title: title)
         case .reopen: ChangeProposal(kind: .complete, targetID: targetID, title: title)
         case .moveEvent: ChangeProposal(kind: .moveEvent, targetID: targetID, title: title, from: to, to: from)
+        // Unreachable: `undoableChange` never offers a cancelled event.
+        case .cancelEvent: ChangeProposal(kind: .cancelEvent, targetID: targetID, title: title, from: from)
         }
     }
 

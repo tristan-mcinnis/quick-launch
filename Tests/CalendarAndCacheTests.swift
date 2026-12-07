@@ -74,6 +74,21 @@ struct CalendarAndCacheTests {
         #expect(await inner.reads == 4, "after five minutes it reads again")
     }
 
+    @Test func aSlackDraftForgetsThePlateButAReadDoesNot() async throws {
+        let inner = CountingHarness()
+        let cached = CachedHarness(inner, now: { Self.at })
+        _ = try await cached.plate()
+        _ = try await cached.slack(["unreads", "--limit", "5", "--json"])
+        _ = try await cached.mail(["inbox", "--limit", "5"])
+        _ = try await cached.float(["get", "people"])
+        _ = try await cached.plate()
+        #expect(await inner.reads == 1, "reads leave the plate alone")
+        try await cached.draftSlack(SlackDraftProposal(to: "#team", text: "hello"))
+        #expect(await inner.drafts == 1)
+        _ = try await cached.plate()
+        #expect(await inner.reads == 2, "a draft makes the copy old")
+    }
+
     @Test func anOldPlateSaysWhenItWasRead() async throws {
         let inner = CountingHarness()
         let clock = CacheTestClock(Self.at)
@@ -112,6 +127,7 @@ final class CacheTestClock: @unchecked Sendable {
 
 actor CountingHarness: HarnessScripting {
     private(set) var reads = 0
+    private(set) var drafts = 0
     func plate() async throws -> PlateSnapshot {
         reads += 1
         return PlateSnapshot(items: [], text: "### Do now\n\n1. Thing")
@@ -119,6 +135,10 @@ actor CountingHarness: HarnessScripting {
     func calendar(_ arguments: [String]) async throws -> String { "" }
     func addTodoist(_ proposal: TodoistProposal) async throws -> TodoistAdded { TodoistAdded(url: "") }
     func addEvent(_ proposal: EventCreateProposal) async throws -> EventAdded { EventAdded(id: "") }
+    func slack(_ arguments: [String]) async throws -> String { "" }
+    func mail(_ arguments: [String]) async throws -> String { "" }
+    func float(_ arguments: [String]) async throws -> String { "" }
+    func draftSlack(_ proposal: SlackDraftProposal) async throws { drafts += 1 }
     func findTasks(_ words: String) async throws -> [TaskMatch] { [] }
     func findEvents(_ words: String) async throws -> [EventMatch] { [] }
     func apply(_ change: ChangeProposal) async throws {}
@@ -130,6 +150,10 @@ struct AgendaHarness: HarnessScripting {
     func calendar(_ arguments: [String]) async throws -> String { arguments.first == "free" ? "Thu 10:00-11:00 free" : text }
     func addTodoist(_ proposal: TodoistProposal) async throws -> TodoistAdded { TodoistAdded(url: "") }
     func addEvent(_ proposal: EventCreateProposal) async throws -> EventAdded { EventAdded(id: "") }
+    func slack(_ arguments: [String]) async throws -> String { "" }
+    func mail(_ arguments: [String]) async throws -> String { "" }
+    func float(_ arguments: [String]) async throws -> String { "" }
+    func draftSlack(_ proposal: SlackDraftProposal) async throws {}
     func findTasks(_ words: String) async throws -> [TaskMatch] { [] }
     func findEvents(_ words: String) async throws -> [EventMatch] { [] }
     func apply(_ change: ChangeProposal) async throws {}

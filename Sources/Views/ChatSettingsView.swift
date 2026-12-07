@@ -66,6 +66,9 @@ struct ChatSettingsView: View {
     static func detail(for tool: ChatToolKind) -> String {
         switch tool {
         case .web: "Search with the provider chosen below. The Translator uses it too."
+        case .slack: "Slack: read channels and search; draft a message you save"
+        case .mail: "Work mail: read the Outlook inbox and search"
+        case .float: "Float: people, projects and time off"
         default: tool.detail
         }
     }
