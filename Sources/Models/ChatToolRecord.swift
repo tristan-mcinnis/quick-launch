@@ -35,6 +35,10 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
         case todoistProposal
         /// The user pressed Add to Todoist. Drawn under the answer.
         case todoistAdded
+        /// `propose_event_create`: a calendar event waiting for the user's Add.
+        case eventCreateProposal
+        /// The user pressed Add to Calendar. Drawn under the answer.
+        case eventCreated
         /// `propose_task_change` or `propose_event_move`: a change waiting
         /// for the user's Return.
         case changeProposal
@@ -57,6 +61,9 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
     /// The change a `.changeProposal`, `.changeDone` or `.changeUndone`
     /// line is about. Nil in a record saved before changes existed.
     var change: ChangeProposal?
+    /// The event a `.eventCreateProposal` or `.eventCreated` line is about.
+    /// Nil in a record saved before event creation existed.
+    var event: EventCreateProposal?
     /// The plate's numbered rows on a `.plate` line, as they were shown:
     /// what "3" or "3 done" points at.
     var worklist: [PlateItem]?
@@ -68,6 +75,7 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
         failed: Bool = false,
         proposal: TodoistProposal? = nil,
         change: ChangeProposal? = nil,
+        event: EventCreateProposal? = nil,
         worklist: [PlateItem]? = nil
     ) {
         self.kind = kind
@@ -76,6 +84,7 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
         self.failed = failed ? true : nil
         self.proposal = proposal
         self.change = change
+        self.event = event
         self.worklist = worklist
     }
 
@@ -97,6 +106,8 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
         case .calendar: "calendar"
         case .todoistProposal: "plus.circle"
         case .todoistAdded: "checkmark.circle"
+        case .eventCreateProposal: "calendar.badge.plus"
+        case .eventCreated: "calendar.badge.checkmark"
         case .changeProposal: "arrow.right.circle"
         case .changeDone: "checkmark.circle"
         case .changeUndone: "arrow.uturn.backward.circle"
@@ -107,7 +118,7 @@ struct ChatToolRecord: Codable, Sendable, Equatable, Hashable {
     /// answer, and a proposal waits on it, so those sit under it.
     var drawsAboveAnswer: Bool {
         switch kind {
-        case .capture, .todoistProposal, .todoistAdded, .changeProposal, .changeDone, .changeUndone: false
+        case .capture, .todoistProposal, .todoistAdded, .eventCreateProposal, .eventCreated, .changeProposal, .changeDone, .changeUndone: false
         default: true
         }
     }
@@ -266,7 +277,7 @@ extension ChatToolKind {
         case .skills: "Read a skill from ~/.claude/skills"
         case .web: "Search the web and read a link"
         case .files: "Open a project folder or its current document in Work"
-        case .calendar: "Read the work calendar: agenda, a day, free slots"
+        case .calendar: "Read the work calendar; propose an event or a move you confirm"
         }
     }
 }

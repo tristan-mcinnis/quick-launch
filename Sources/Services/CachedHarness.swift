@@ -62,6 +62,11 @@ actor CachedHarness: HarnessScripting {
         return try await inner.addTodoist(proposal)
     }
 
+    func addEvent(_ proposal: EventCreateProposal) async throws -> EventAdded {
+        forget()
+        return try await inner.addEvent(proposal)
+    }
+
     func apply(_ change: ChangeProposal) async throws {
         forget()
         try await inner.apply(change)

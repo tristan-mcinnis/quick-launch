@@ -88,6 +88,7 @@ extension ChatToolRecord {
         case .plate: "the plate"
         case .calendar: "calendar"
         case .todoistProposal, .todoistAdded: "OpenBoard"
+        case .eventCreateProposal, .eventCreated: "a calendar event"
         case .changeProposal, .changeDone, .changeUndone: "a change"
         }
     }

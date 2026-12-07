@@ -126,6 +126,37 @@ extension ChatToolbox {
             status: .succeeded
         )
     }
+
+    /// A new solo event. There is nothing to look up: the model names the
+    /// subject, start and length, the toolbox checks each one, and only a
+    /// valid proposal reaches the user. The start must not be in the past.
+    func proposeEventCreate(_ arguments: String) -> ChatToolOutcome {
+        let subject = (Self.stringArgument("subject", in: arguments) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = (Self.stringArgument("start", in: arguments) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let body = (Self.stringArgument("body", in: arguments) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        func refuse(_ content: String, _ summary: String) -> ChatToolOutcome {
+            ChatToolOutcome(content: content, record: ChatToolRecord(kind: .eventCreateProposal, summary: summary), status: .refused)
+        }
+        guard !subject.isEmpty else { return refuse("propose_event_create needs subject: the event's title.", "Calendar add: no subject") }
+        guard start.wholeMatch(of: /\d{4}-\d{2}-\d{2} \d{2}:\d{2}/) != nil else {
+            return refuse("propose_event_create needs start as yyyy-MM-dd HH:mm.", "Calendar add: no start time")
+        }
+        guard start >= CalendarListing.minute(now()) else {
+            return refuse("\(start) is in the past; propose a time after \(ChatToolbox.clockText(now())).", "Calendar add: start is in the past")
+        }
+        let duration = min(max(Self.intArgument("duration", in: arguments) ?? 60, 15), 480)
+        let proposal = EventCreateProposal(
+            subject: String(subject.prefix(200)),
+            start: start,
+            duration: duration,
+            body: String(body.prefix(500))
+        )
+        return ChatToolOutcome(
+            content: "Proposed, not added: \(proposal.line). The user adds it with the Add to Calendar button under your answer, or Return. Say in one line what will be added; do not say it was added.",
+            record: ChatToolRecord(kind: .eventCreateProposal, summary: "Add to Calendar: \(proposal.line)", event: proposal),
+            status: .succeeded
+        )
+    }
 }
 
 private extension Array {

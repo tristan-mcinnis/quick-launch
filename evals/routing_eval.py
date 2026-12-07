@@ -49,6 +49,9 @@ ROUTING = [
     ("remind me to send the appendix to Pat", {"propose_todoist_task"}, {"search_web"}),
     ("what did I capture today", {"recall_captures_today"}, set()),
     ("refresh my plate", {"show_plate"}, set()),
+    ("add 10:30am training to my calendar for tomorrow", {"propose_event_create", "read_calendar"}, {"propose_todoist_task", "search_web"}),
+    ("block off 14:00 to 15:00 tomorrow for writing", {"propose_event_create", "read_calendar"}, {"propose_todoist_task", "search_web"}),
+    ("schedule a gym block at 07:30 on friday", {"propose_event_create", "read_calendar"}, {"propose_todoist_task"}),
 ]
 
 PLATE = """### Do now

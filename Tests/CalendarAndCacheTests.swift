@@ -118,6 +118,7 @@ actor CountingHarness: HarnessScripting {
     }
     func calendar(_ arguments: [String]) async throws -> String { "" }
     func addTodoist(_ proposal: TodoistProposal) async throws -> TodoistAdded { TodoistAdded(url: "") }
+    func addEvent(_ proposal: EventCreateProposal) async throws -> EventAdded { EventAdded(id: "") }
     func findTasks(_ words: String) async throws -> [TaskMatch] { [] }
     func findEvents(_ words: String) async throws -> [EventMatch] { [] }
     func apply(_ change: ChangeProposal) async throws {}
@@ -128,6 +129,7 @@ struct AgendaHarness: HarnessScripting {
     func plate() async throws -> PlateSnapshot { PlateSnapshot(items: [], text: "") }
     func calendar(_ arguments: [String]) async throws -> String { arguments.first == "free" ? "Thu 10:00-11:00 free" : text }
     func addTodoist(_ proposal: TodoistProposal) async throws -> TodoistAdded { TodoistAdded(url: "") }
+    func addEvent(_ proposal: EventCreateProposal) async throws -> EventAdded { EventAdded(id: "") }
     func findTasks(_ words: String) async throws -> [TaskMatch] { [] }
     func findEvents(_ words: String) async throws -> [EventMatch] { [] }
     func apply(_ change: ChangeProposal) async throws {}

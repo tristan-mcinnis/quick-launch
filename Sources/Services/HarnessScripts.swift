@@ -34,6 +34,40 @@ struct TodoistAdded: Sendable, Equatable {
     var url: String
 }
 
+/// A solo work-calendar event the model proposed: a private hold with no
+/// attendees, so adding it notifies nobody. Nothing is added until the user
+/// presses Return or Add to Calendar under the answer; the proposal rides on
+/// the answer's tool record so a reopened chat still shows it.
+struct EventCreateProposal: Codable, Sendable, Equatable, Hashable {
+    var id: UUID
+    var subject: String
+    /// `yyyy-MM-dd HH:mm`, local China time.
+    var start: String
+    /// Minutes.
+    var duration: Int
+    var body: String
+
+    init(id: UUID = UUID(), subject: String, start: String, duration: Int = 60, body: String = "") {
+        self.id = id
+        self.subject = subject
+        self.start = start
+        self.duration = min(max(duration, 15), 480)
+        self.body = body
+    }
+
+    /// "Training · 2026-12-08 10:30 · 60 min"
+    var line: String {
+        var parts = [subject, start]
+        if duration != 60 { parts.append("\(duration) min") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// What a calendar add left: the Outlook event id.
+struct EventAdded: Sendable, Equatable {
+    var id: String
+}
+
 /// The skills-repo scripts the chat tools call: the plate, the work
 /// calendar, and the one Todoist write. A protocol seam so tests never run
 /// Python, read a calendar, or write a task.
@@ -47,6 +81,9 @@ protocol HarnessScripting: Sendable {
     func calendar(_ arguments: [String]) async throws -> String
     /// `todoist-add.py`: the user's own button press, never the model's call.
     func addTodoist(_ proposal: TodoistProposal) async throws -> TodoistAdded
+    /// `calendar-ops.py hold`: a solo private hold, the user's own Return or
+    /// button press, never the model's call. No attendees, never `--send`.
+    func addEvent(_ proposal: EventCreateProposal) async throws -> EventAdded
     /// `todoist-change.py find`: open tasks whose title holds every word.
     func findTasks(_ words: String) async throws -> [TaskMatch]
     /// `calendar-ops.py search --json`: work-calendar events by words.
@@ -172,6 +209,26 @@ struct HarnessScripts: HarnessScripting {
                 isAllDay: event["isAllDay"] as? Bool ?? false
             )
         }
+    }
+
+    func addEvent(_ proposal: EventCreateProposal) async throws -> EventAdded {
+        var arguments = ["hold", "--subject", proposal.subject, "--start", proposal.start, "--duration", String(proposal.duration), "--private"]
+        if !proposal.body.isEmpty { arguments += ["--body", proposal.body] }
+        let output: String
+        do {
+            output = try await script(Self.calendarScript, arguments, timeout: Self.writeTimeout)
+        } catch let error as ProcessRunnerError {
+            guard case .timedOut = error else { throw error }
+            throw HarnessScriptError.failed("Outlook did not answer in time, so the event may have been added. Check Outlook before trying again.")
+        }
+        guard output.contains("held:") else {
+            throw HarnessScriptError.failed("The event was not added to the calendar.")
+        }
+        let id = output.split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { $0.hasPrefix("id:") }
+            .map { String($0.dropFirst(3).trimmingCharacters(in: .whitespaces)) } ?? ""
+        return EventAdded(id: id)
     }
 
     func apply(_ change: ChangeProposal) async throws {

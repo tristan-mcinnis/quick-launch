@@ -329,11 +329,48 @@ extension QuickViewModel {
         requestInputFocus()
     }
 
+    // MARK: - Add to Calendar
+
+    /// Whether this answer already holds the Added line for `proposal`.
+    func isEventProposalAdded(_ proposal: EventCreateProposal, in message: QuickMessage) -> Bool {
+        message.tools.contains { $0.kind == .eventCreated && $0.event?.id == proposal.id }
+    }
+
+    /// The user's press on Add to Calendar under an answer, or Return while
+    /// the event is pending: the only paths that write an event. The model
+    /// can only propose one.
+    func addProposedEvent(_ proposal: EventCreateProposal, answerID: UUID) async {
+        guard let harnessScripts, !eventAddsInFlight.contains(proposal.id),
+              let message = currentConversation?.messages.first(where: { $0.id == answerID }),
+              !isEventProposalAdded(proposal, in: message)
+        else { return }
+        eventAddsInFlight.insert(proposal.id)
+        defer { eventAddsInFlight.remove(proposal.id) }
+        do {
+            _ = try await harnessScripts.addEvent(proposal)
+        } catch {
+            errorMessage = "Add to Calendar failed: \(error.localizedDescription)"
+            requestInputFocus()
+            return
+        }
+        errorMessage = nil
+        // The chat may have changed during the wait; find the answer again.
+        if let index = currentConversation?.messages.firstIndex(where: { $0.id == answerID }) {
+            var records = currentConversation?.messages[index].tools ?? []
+            records.append(ChatToolRecord(kind: .eventCreated, summary: "Added to Calendar: \(proposal.line)", event: proposal))
+            currentConversation?.messages[index].toolRecords = records
+            persistCurrentConversation()
+        }
+        confirmInComposer("Added to Calendar")
+        requestInputFocus()
+    }
+
     // MARK: - Changes: reschedule, done, move, undo
 
     /// What Return confirms on the newest answer, if anything waits.
     enum PendingAction {
         case add(TodoistProposal, answerID: UUID)
+        case addEvent(EventCreateProposal, answerID: UUID)
         case change(ChangeProposal, answerID: UUID)
     }
 
@@ -348,6 +385,10 @@ extension QuickViewModel {
                !isTodoistProposalAdded(proposal, in: answer) {
                 return .add(proposal, answerID: answer.id)
             }
+            if record.kind == .eventCreateProposal, let proposal = record.event,
+               !isEventProposalAdded(proposal, in: answer) {
+                return .addEvent(proposal, answerID: answer.id)
+            }
             if record.kind == .changeProposal, let change = record.change, !isChangeDone(change, in: answer) {
                 return .change(change, answerID: answer.id)
             }
@@ -360,6 +401,8 @@ extension QuickViewModel {
         switch pendingAction {
         case .add(let proposal, _):
             todoistAddsInFlight.contains(proposal.id) ? "Adding…" : "Add to OpenBoard"
+        case .addEvent(let proposal, _):
+            eventAddsInFlight.contains(proposal.id) ? "Adding…" : "Add to Calendar"
         case .change(let change, _):
             changesInFlight.contains(change.id) ? "Working…" : change.actionLabel
         case nil: nil
@@ -370,6 +413,7 @@ extension QuickViewModel {
     func confirmPendingAction() async {
         switch pendingAction {
         case .add(let proposal, let answerID): await addProposedTodoist(proposal, answerID: answerID)
+        case .addEvent(let proposal, let answerID): await addProposedEvent(proposal, answerID: answerID)
         case .change(let change, let answerID): await applyProposedChange(change, answerID: answerID)
         case nil: break
         }

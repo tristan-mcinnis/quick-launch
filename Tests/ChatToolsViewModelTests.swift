@@ -479,6 +479,80 @@ struct ChatToolsViewModelTests {
         #expect(!vm.isTodoistProposalAdded(proposal, in: try #require(vm.conversationMessages.last)))
     }
 
+    // MARK: - Add to Calendar
+
+    @Test func returnAddsAProposedEventThenGoesBackToPaste() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        let harness = FakeHarness()
+        vm.harnessScripts = harness
+        await ask(vm, mock, "add 10:30am training tomorrow", deltas: [StreamDelta(text: "Training, tomorrow 10:30.", finishReason: "stop")])
+        let paste = vm.quickAIComposerAction.label
+        let proposal = EventCreateProposal(subject: "Training", start: "2026-12-08 10:30")
+        let index = try #require(vm.currentConversation?.messages.indices.last)
+        vm.currentConversation?.messages[index].toolRecords = [
+            ChatToolRecord(kind: .eventCreateProposal, summary: proposal.line, event: proposal),
+        ]
+
+        #expect(vm.quickAIComposerAction.label == "Add to Calendar")
+        vm.input = ""
+        await vm.runPrimaryAnswerAction(skippingProposal: true)
+        #expect(await harness.eventsAdded.isEmpty, "⌘↩ is the answer's own action, never the event")
+        await vm.submitTypedText()
+        #expect(await harness.eventsAdded == [proposal], "Return adds the event")
+        #expect(vm.composerConfirmation == "Added to Calendar")
+        #expect(vm.pendingAction == nil)
+        #expect(vm.quickAIComposerAction.label == paste, "Return goes back to the answer action")
+    }
+
+    @Test func addToCalendarRunsOnlyOnThePressAndOnce() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        let harness = FakeHarness()
+        vm.harnessScripts = harness
+        let proposal = EventCreateProposal(subject: "Training", start: "2026-12-08 10:30", duration: 90)
+        await ask(vm, mock, "add 10:30am training tomorrow", deltas: [
+            StreamDelta(text: nil, finishReason: nil, toolRecord: ChatToolRecord(
+                kind: .eventCreateProposal, summary: "Add to Calendar: \(proposal.line)", event: proposal
+            )),
+            StreamDelta(text: "Ready: Training, 2026-12-08 10:30, 90 min.", finishReason: "stop"),
+        ])
+        #expect(await harness.eventsAdded.isEmpty, "nothing is added before the press")
+        let answer = try #require(vm.conversationMessages.last)
+        #expect(!vm.isEventProposalAdded(proposal, in: answer))
+
+        await vm.addProposedEvent(proposal, answerID: answer.id)
+        #expect(await harness.eventsAdded == [proposal])
+        #expect(vm.composerConfirmation == "Added to Calendar")
+        let after = try #require(vm.conversationMessages.last)
+        #expect(vm.isEventProposalAdded(proposal, in: after))
+        let saved = try #require(vm.history.first { $0.id == vm.currentConversation?.id })
+        #expect(saved.messages.last?.tools.map(\.kind) == [.eventCreateProposal, .eventCreated])
+
+        // A second press adds nothing more.
+        await vm.addProposedEvent(proposal, answerID: answer.id)
+        #expect(await harness.eventsAdded.count == 1)
+    }
+
+    @Test func aFailedEventAddSaysSoAndLeavesTheButton() async throws {
+        let mock = MockQuickService()
+        let vm = make(service: mock)
+        let harness = FakeHarness()
+        await harness.setEventAddError(HarnessScriptError.failed("Outlook answered 401"))
+        vm.harnessScripts = harness
+        let proposal = EventCreateProposal(subject: "Training", start: "2026-12-08 10:30")
+        await ask(vm, mock, "add 10:30am training tomorrow", deltas: [
+            StreamDelta(text: nil, finishReason: nil, toolRecord: ChatToolRecord(
+                kind: .eventCreateProposal, summary: "Add to Calendar: \(proposal.line)", event: proposal
+            )),
+            StreamDelta(text: "Ready.", finishReason: "stop"),
+        ])
+        let answer = try #require(vm.conversationMessages.last)
+        await vm.addProposedEvent(proposal, answerID: answer.id)
+        #expect(vm.errorMessage?.contains("401") == true)
+        #expect(!vm.isEventProposalAdded(proposal, in: try #require(vm.conversationMessages.last)))
+    }
+
     @Test func aFailedCaptureSaysSoAndLeavesNoLine() async {
         let mock = MockQuickService()
         let vm = make(service: mock)

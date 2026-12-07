@@ -293,4 +293,50 @@ struct ChatToolboxTests {
         #expect(toolbox.status(for: "recall_memory", arguments: "{}") == "Searching memory…")
         #expect(toolbox.status(for: "read_skill", arguments: #"{"name":"costing"}"#) == "Reading the costing skill…")
     }
+
+    // MARK: - propose_event_create
+
+    @Test func theCalendarToolsIncludeEventCreation() throws {
+        let toolbox = ChatToolbox(enabled: [.calendar], harness: FakeHarness())
+        #expect(toolbox.toolNames == ["read_calendar", "propose_event_move", "propose_event_create"])
+        let names = Self.names(toolbox.definitions)
+        #expect(names.contains("propose_event_create"))
+        #expect(toolbox.status(for: "propose_event_create", arguments: "{}") == "Drafting a calendar event…")
+        // No calendar backend (another Mac): the tool is not even named.
+        #expect(!ChatToolbox(enabled: [.calendar]).toolNames.contains("propose_event_create"))
+    }
+
+    @Test func proposingAnEventChecksEachFieldAndWritesNothing() async throws {
+        let harness = FakeHarness()
+        // 2026-11-18 13:43 in Beijing, like the clock test.
+        let at = Date(timeIntervalSince1970: 1794980580)
+        let toolbox = ChatToolbox(enabled: [.calendar], harness: harness, now: { at })
+
+        let good = try #require(await toolbox.run(
+            "propose_event_create",
+            arguments: #"{"subject":"Training","start":"2026-11-19 10:30","duration":90,"body":"Lunch after"}"#
+        ))
+        #expect(good.status == .succeeded)
+        let proposal = try #require(good.record.event)
+        #expect(proposal.line == "Training · 2026-11-19 10:30 · 90 min")
+        #expect(proposal.duration == 90)
+        #expect(good.record.kind == .eventCreateProposal)
+        #expect(!good.record.drawsAboveAnswer)
+        #expect(good.content.contains("not added"))
+        #expect(await harness.eventsAdded.isEmpty, "the model cannot add an event")
+
+        // A missing subject, a word instead of a time, and a past start are refused.
+        #expect(await toolbox.run("propose_event_create", arguments: #"{"start":"2026-11-19 10:30"}"#)?.status == .refused)
+        #expect(await toolbox.run("propose_event_create", arguments: #"{"subject":"Training","start":"tomorrow 10:30"}"#)?.status == .refused)
+        let past = await toolbox.run("propose_event_create", arguments: #"{"subject":"Training","start":"2026-11-18 10:00"}"#)
+        #expect(past?.status == .refused)
+        #expect(past?.content.contains("past") == true)
+
+        // A wild length is clamped to a working-day bound.
+        let clamped = try #require(await toolbox.run(
+            "propose_event_create",
+            arguments: #"{"subject":"Training","start":"2026-11-19 10:30","duration":9999}"#
+        ))
+        #expect(try #require(clamped.record.event).duration == 480)
+    }
 }

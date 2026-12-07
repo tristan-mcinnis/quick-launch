@@ -133,11 +133,11 @@ struct HarnessToolsTests {
         )
         #expect(all.toolNames == [
             "read_url", "open_work_item", "show_plate", "propose_todoist_task", "propose_task_change",
-            "read_calendar", "propose_event_move",
+            "read_calendar", "propose_event_move", "propose_event_create",
         ])
         let noOpener = ChatToolbox(enabled: [.files], workFiles: WorkItemResolver())
         #expect(noOpener.isEmpty, "a resolver with nothing to open with is not offered")
-        #expect(all.definitions.count == 7)
+        #expect(all.definitions.count == 8)
     }
 
     @Test func openWorkItemOpensTheFileAndListsItAsASource() async throws {
@@ -273,6 +273,49 @@ struct HarnessToolsTests {
         await #expect(throws: HarnessScriptError.self) { try await scripts.addTodoist(TodoistProposal(content: "x")) }
     }
 
+    @Test func addEventRunsHoldAsOneSoloPrivateBlock() async throws {
+        let runs = RunLog()
+        let scripts = HarnessScripts(
+            run: runs.runner(stdout: "held: Training 2026-12-08 10:30-12:00 CST (90 min)\n  id: AQMk-training"),
+            python: { URL(fileURLWithPath: "/usr/bin/true") },
+            root: Self.skillsStub()
+        )
+        let added = try await scripts.addEvent(EventCreateProposal(
+            subject: "Training; --attendees a@b.c",
+            start: "2026-12-08 10:30",
+            duration: 90,
+            body: "Lunch after"
+        ))
+        #expect(added.id == "AQMk-training")
+        let call = try #require(await runs.calls.first)
+        #expect(call.dropFirst() == [
+            "hold", "--subject", "Training; --attendees a@b.c", "--start", "2026-12-08 10:30",
+            "--duration", "90", "--private", "--body", "Lunch after",
+        ])
+    }
+
+    @Test func anAddEventThatDidNotLandThrows() async {
+        let scripts = HarnessScripts(
+            run: RunLog().runner(stdout: "Graph answered 500"),
+            python: { URL(fileURLWithPath: "/usr/bin/true") },
+            root: Self.skillsStub()
+        )
+        await #expect(throws: HarnessScriptError.failed("The event was not added to the calendar.")) {
+            try await scripts.addEvent(EventCreateProposal(subject: "Training", start: "2026-12-08 10:30"))
+        }
+    }
+
+    @Test func anAddEventThatTimesOutSaysItMayHaveLanded() async {
+        let scripts = HarnessScripts(
+            run: { _, _, seconds in throw ProcessRunnerError.timedOut(executable: "python3", seconds: seconds) },
+            python: { URL(fileURLWithPath: "/usr/bin/true") },
+            root: Self.skillsStub()
+        )
+        await #expect(throws: HarnessScriptError.failed("Outlook did not answer in time, so the event may have been added. Check Outlook before trying again.")) {
+            try await scripts.addEvent(EventCreateProposal(subject: "Training", start: "2026-12-08 10:30"))
+        }
+    }
+
     @Test func publicURLCheck() throws {
         #expect(PublicURLCheck.isAllowed(try #require(URL(string: "https://www.example.com/a?b=c"))))
         #expect(!PublicURLCheck.isAllowed(try #require(URL(string: "http://172.20.0.1"))))
@@ -297,8 +340,10 @@ struct HarnessToolsTests {
 
 actor FakeHarness: HarnessScripting {
     private(set) var added: [TodoistProposal] = []
+    private(set) var eventsAdded: [EventCreateProposal] = []
     private(set) var calendarCalls: [[String]] = []
     var addError: Error?
+    var eventAddError: Error?
 
     func plate() async throws -> PlateSnapshot {
         PlateSnapshot(
@@ -315,7 +360,13 @@ actor FakeHarness: HarnessScripting {
         added.append(proposal)
         return TodoistAdded(url: "https://app.todoist.com/app/task/1")
     }
+    func addEvent(_ proposal: EventCreateProposal) async throws -> EventAdded {
+        if let eventAddError { throw eventAddError }
+        eventsAdded.append(proposal)
+        return EventAdded(id: "e1")
+    }
     func setAddError(_ error: Error?) { addError = error }
+    func setEventAddError(_ error: Error?) { eventAddError = error }
 
     var tasks: [TaskMatch] = []
     var events: [EventMatch] = []

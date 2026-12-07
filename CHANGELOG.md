@@ -2,6 +2,11 @@
 
 ## Unreleased — 2026-11-18
 
+- **Add to Calendar.** Say "add 10:30am training to my calendar for
+  tomorrow"; the answer proposes a private hold on the work calendar
+  (no attendees, nobody notified), and Return or Add to Calendar adds it.
+  Past starts are refused; moving an existing event stays with
+  "move to …".
 - **Pick Color from Screen.** The macOS eyedropper, and the picked pixel on
   the clipboard as `#RRGGBB`. The copy is the whole action: the panel stays
   closed and no answer is shown. `Escape` writes nothing and stays closed.

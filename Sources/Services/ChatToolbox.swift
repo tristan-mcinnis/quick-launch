@@ -94,6 +94,7 @@ struct ChatToolbox: Sendable {
         static let proposeTodoist = "propose_todoist_task"
         static let proposeTaskChange = "propose_task_change"
         static let proposeEventMove = "propose_event_move"
+        static let proposeEventCreate = "propose_event_create"
     }
 
     /// The names this toolbox answers.
@@ -105,7 +106,7 @@ struct ChatToolbox: Sendable {
         if pages != nil { names.insert(Name.readURL) }
         if workFiles != nil { names.insert(Name.openWorkItem) }
         if plate != nil { names.formUnion([Name.showPlate, Name.proposeTodoist, Name.proposeTaskChange]) }
-        if calendar != nil { names.formUnion([Name.readCalendar, Name.proposeEventMove]) }
+        if calendar != nil { names.formUnion([Name.readCalendar, Name.proposeEventMove, Name.proposeEventCreate]) }
         return names
     }
 
@@ -236,6 +237,17 @@ struct ChatToolbox: Sendable {
                 ],
                 required: ["event", "new_start"]
             ))
+            tools.append(Self.function(
+                Name.proposeEventCreate,
+                description: "Propose one NEW event (a private block with no other attendees) on the user's own work calendar. It does NOT add it: the user adds it with Return or the Add to Calendar button. Call it when the user asks to add, put, book, block, or schedule something at a time on their calendar, such as \"add 10:30am training tomorrow\". Never use it to move or reschedule an event that already exists; use propose_event_move for that. For an event that invites other people, say it must be made in Outlook instead. Then say in one line what will be added.",
+                properties: [
+                    "subject": ["type": "string", "description": "The event's title, short, such as \"Training\"."],
+                    "start": ["type": "string", "description": "The start, yyyy-MM-dd HH:mm, 24-hour, local China time. \"Tomorrow 10:30am\" becomes tomorrow's date and 10:30."],
+                    "duration": ["type": "integer", "description": "Length in minutes. Use 60 unless the user says otherwise."],
+                    "body": ["type": "string", "description": "A short note under the event. Empty for none."],
+                ],
+                required: ["subject", "start"]
+            ))
         }
         return tools
     }
@@ -279,6 +291,7 @@ struct ChatToolbox: Sendable {
         case Name.readCalendar where calendar != nil: "Reading the calendar…"
         case Name.proposeTaskChange where plate != nil: "Finding the task…"
         case Name.proposeEventMove where calendar != nil: "Finding the event…"
+        case Name.proposeEventCreate where calendar != nil: "Drafting a calendar event…"
         default: nil
         }
     }
@@ -323,6 +336,9 @@ struct ChatToolbox: Sendable {
         case Name.proposeEventMove:
             guard let calendar else { return nil }
             return await proposeEventMove(calendar, arguments: arguments)
+        case Name.proposeEventCreate:
+            guard calendar != nil else { return nil }
+            return proposeEventCreate(arguments)
         default:
             return nil
         }
@@ -341,6 +357,7 @@ struct ChatToolbox: Sendable {
         case Name.readCalendar: .calendar
         case Name.proposeTodoist: .todoistProposal
         case Name.proposeTaskChange, Name.proposeEventMove: .changeProposal
+        case Name.proposeEventCreate: .eventCreateProposal
         default: .web
         }
         return ChatToolOutcome(
@@ -364,6 +381,7 @@ struct ChatToolbox: Sendable {
         case Name.proposeTodoist: "OpenBoard"
         case Name.proposeTaskChange: "Task change"
         case Name.proposeEventMove: "Event move"
+        case Name.proposeEventCreate: "Calendar add"
         default: "Web search"
         }
     }

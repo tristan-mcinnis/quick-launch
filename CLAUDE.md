@@ -73,6 +73,18 @@ the newest one. Calendar reads are numbered like the plate, so "2 move to
 minutes (`CachedHarness`); any change made here forgets it. Nothing that emails or notifies another person, and no money,
 ever runs from here; every other write still belongs to pi.
 
+**Event creation, approved 2026-12-07** (Tristan: "add one feature for
+me … I want to be able to open quick launch and say 'add 10:30am training to
+my calendar for tomorrow'"): the model may also propose one NEW event on the
+work calendar (`propose_event_create`: subject, start `yyyy-MM-dd HH:mm`
+local time, length, note). It is added only when the user presses Return or
+Add to Calendar under the answer (`EventCreateProposal`,
+`QuickViewModel.addProposedEvent`): the app runs
+`calendar-ops.py hold --subject … --start … --duration … --private` (never
+`--send`, never attendees, so nothing emails anyone; a private hold
+notifies nobody and writes at once). A start in the past is refused.
+There is no ⌘Z undo for a created event: deleting stays in Outlook.
+
 AI Chat is the House's general chat. RTI keeps its own standalone chats
 because they are grounded in a meeting or a recording session (decided
 2026-09-26); a chat that is not about a meeting belongs here.
@@ -182,7 +194,10 @@ six suites (routing, plate follow-ups, plate layout, the clock, calendar rows,
 a bare row number), and exits 1 below a suite's pass bar. It is opt-in
 because it calls the API. The live calendar move is opt-in too:
 `QUICK_LAUNCH_LIVE_CALENDAR="<hold subject>|<yyyy-MM-dd HH:mm>" swift test --filter LiveCalendarMoveTests`
-on a solo hold you made and remove.
+on a solo hold you made and remove. Event creation has the same opt-in live
+proof, `LiveCalendarCreateTests` (it writes a real private hold that you
+remove in Outlook afterwards):
+`QUICK_LAUNCH_LIVE_CALENDAR_CREATE="<subject>|<yyyy-MM-dd HH:mm>" swift test --filter LiveCalendarCreateTests`.
 
 Run `make test` after source changes: the publish scrub
 (`scripts/scrub.sh`; client names live in the untracked `.scrub-private`),

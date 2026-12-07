@@ -569,6 +569,10 @@ struct QuickAIThread: View {
                     if !viewModel.isChangeDone(change, in: message) {
                         changeProposalRow(change, answerID: message.id)
                     }
+                } else if record.kind == .eventCreateProposal, let proposal = record.event {
+                    if !viewModel.isEventProposalAdded(proposal, in: message) {
+                        eventCreateProposalRow(proposal, answerID: message.id)
+                    }
                 } else {
                     toolLine(record.summary, symbol: record.systemImage)
                 }
@@ -600,6 +604,32 @@ struct QuickAIThread: View {
         .frame(maxWidth: House.Layout.quickAIAnswerMaxWidth, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Proposed OpenBoard task: \(proposal.line)")
+    }
+
+    /// A solo event the model proposed: the event line and the one button
+    /// that adds it (Return does the same). Gone once the Added line is
+    /// under the answer.
+    private func eventCreateProposalRow(_ proposal: EventCreateProposal, answerID: UUID) -> some View {
+        let adding = viewModel.eventAddsInFlight.contains(proposal.id)
+        return HStack(spacing: House.Spacing.xs) {
+            Image(systemName: "calendar.badge.plus")
+                .font(AQDesign.TypeToken.metadata)
+                .foregroundStyle(AQDesign.ColorToken.textTertiary)
+                .frame(width: House.Control.keyCap)
+            Text(proposal.line)
+                .font(AQDesign.TypeToken.metadata)
+                .foregroundStyle(AQDesign.ColorToken.textSecondary)
+                .lineLimit(2)
+            Button(adding ? "Adding…" : "Add to Calendar") {
+                Task { await viewModel.addProposedEvent(proposal, answerID: answerID) }
+            }
+            .controlSize(.small)
+            .disabled(adding || viewModel.harnessScripts == nil)
+            .help("Adds this event to your work calendar")
+        }
+        .frame(maxWidth: House.Layout.quickAIAnswerMaxWidth, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Proposed calendar event: \(proposal.line)")
     }
 
     /// A change the model proposed: what changes and the one button that
