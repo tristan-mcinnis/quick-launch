@@ -14,11 +14,12 @@ struct ProcessEnvironmentTests {
         #expect(path.hasPrefix(prefix + ":"), "CLI directories come first: \(path)")
         #expect(path.hasSuffix(":/usr/bin:/bin"), "the inherited PATH survives: \(path)")
         #expect(merged["HOME"] == "/Users/t", "other variables pass through")
-        // The 1Password CLI resolves on the merged PATH exactly as a login
-        // shell would find it.
-        let op = ExecutableResolver.resolve("op")
-        #expect(op != nil, "op is on this Mac")
-        #expect(path.split(separator: ":").contains(Substring(op?.deletingLastPathComponent().path ?? "/none")))
+        // A CLI resolves on the merged PATH exactly as a login shell would
+        // find it. The 1Password CLI is the case that matters on Tristan's
+        // Mac; the hosted CI runner has no op, so fall back to git there.
+        let cli = ExecutableResolver.resolve("op") ?? ExecutableResolver.resolve("git")
+        let found = try! #require(cli, "op or git is on this machine")
+        #expect(path.split(separator: ":").contains(Substring(found.deletingLastPathComponent().path)))
     }
 
     @Test func aMissingPATHStillGetsTheCLIDirectories() {
